@@ -1,9 +1,22 @@
 {
-  "name": "IMPOSTER GUYS",
+  "name": "Imposter Guys",
   "short_name": "Imposter Guys",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#6cc8ff",
   "theme_color": "#6cc8ff",
-  "icons": [{ "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }]
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    },
+    {
+      "src": "/apple-touch-icon.png",
+      "sizes": "180x180",
+      "type": "image/png"
+    }
+  ],
+  "description": "Free online imposter word game to play with friends."
 }

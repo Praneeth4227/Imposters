@@ -16,6 +16,16 @@ export function App() {
   const labels = useRef<HTMLDivElement>(null);
   const [webgl, setWebgl] = useState(true);
   const { path } = useRoute();
+  // a clear title for each screen (browser tabs, bookmarks, search results)
+  useEffect(() => {
+    const t: Record<string, string> = {
+      '/how': 'How to play Imposter Guys – rules of the imposter word game',
+      '/play': 'Play Imposter Guys – online or pass-the-phone',
+      '/characters': 'Customise your Guy – Imposter Guys',
+      '/leaderboard': 'Leaderboard – Imposter Guys',
+    };
+    document.title = t[path] ?? (path.startsWith('/room/') ? 'Game room – Imposter Guys' : 'Imposter Guys – Free Online Imposter Word Game to Play with Friends');
+  }, [path]);
 
   useEffect(() => {
     let stage: Stage | null = null;

@@ -3,7 +3,7 @@
   "outputDirectory": "dist",
   "rewrites": [
     {
-      "source": "/((?!assets/|mediapipe/|config\\.js|sw\\.js|icon\\.svg|manifest\\.webmanifest).*)",
+      "source": "/((?!assets/|mediapipe/|config\\.js|sw\\.js|icon\\.svg|manifest\\.webmanifest|robots\\.txt|sitemap\\.xml|og-image\\.png|apple-touch-icon\\.png).*)",
       "destination": "/index.html"
     }
   ],

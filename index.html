@@ -6,10 +6,29 @@
     <meta name="theme-color" content="#6cc8ff" />
     <!-- stop phone browsers' forced dark mode from turning text white on white cards -->
     <meta name="color-scheme" content="only light" />
-    <meta name="description" content="IMPOSTER GUYS — look cute, bluff smart, don't get caught. A multiplayer party game where your real face lives on a bouncy 3D character." />
+    <title>Imposter Guys – Free Online Imposter Word Game to Play with Friends</title>
+    <meta name="description" content="Play Imposter Guys free in your browser: everyone gets the same secret word except the imposter. Say one word out loud, spot the bluffer and vote. Voice chat, cute 3D characters, 3–10 players, no download." />
+    <link rel="canonical" href="https://www.imposterguys.com/" />
+    <meta name="robots" content="index, follow" />
     <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="icon" href="/icon.svg" type="image/svg+xml" />
-    <title>IMPOSTER GUYS</title>
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <!-- how the link looks when shared (WhatsApp, Instagram, X, Discord…) -->
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Imposter Guys" />
+    <meta property="og:title" content="Imposter Guys – the party game where one of you doesn't know the word" />
+    <meta property="og:description" content="Free online imposter word game. Say one word out loud, spot the bluffer, vote. Voice chat, 3D characters, no download." />
+    <meta property="og:url" content="https://www.imposterguys.com/" />
+    <meta property="og:image" content="https://www.imposterguys.com/og-image.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="Imposter Guys: cute 3D characters and the game logo" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="Imposter Guys – free online imposter word game" />
+    <meta name="twitter:description" content="One of you doesn't know the word. Can you spot the imposter? Play free in your browser." />
+    <meta name="twitter:image" content="https://www.imposterguys.com/og-image.png" />
+    <!-- tells Google what this site is -->
+    <script type="application/ld+json">{"@context": "https://schema.org", "@type": "VideoGame", "name": "Imposter Guys", "alternateName": ["ImposterGuys", "Imposter Guys game"], "url": "https://www.imposterguys.com/", "description": "Play Imposter Guys free in your browser: everyone gets the same secret word except the imposter. Say one word out loud, spot the bluffer and vote. Voice chat, cute 3D characters, 3–10 players, no download.", "image": "https://www.imposterguys.com/og-image.png", "genre": ["Party game", "Social deduction", "Word game"], "gamePlatform": ["Web browser", "Android", "iOS"], "applicationCategory": "GameApplication", "operatingSystem": "Any (web browser)", "playMode": ["MultiPlayer"], "numberOfPlayers": {"@type": "QuantitativeValue", "minValue": 3, "maxValue": 10}, "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"}, "inLanguage": "en"}</script>
       <style>
       html, body { margin: 0; height: 100%; background: linear-gradient(#58b4ff, #bfe6ff 55%, #ffd6ec); }
       .boot { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px; font-family: system-ui, sans-serif; color: #2b1b4e; }
@@ -17,6 +36,8 @@
       .boot-bar { width: 180px; height: 12px; border: 3px solid #2b1b4e; border-radius: 99px; background: #fff; overflow: hidden; }
       .boot-bar div { width: 40%; height: 100%; background: #ff4f9a; border-radius: 99px; animation: boot 1s ease-in-out infinite alternate; }
       .boot-msg { font-weight: 800; font-size: 15px; }
+      .boot-h1 { font-size: 15px; margin: 18px 0 0; text-align: center; max-width: 320px; }
+      .boot-p { font-size: 13px; text-align: center; max-width: 320px; margin: 0; opacity: .8; line-height: 1.35; }
       @keyframes boot { from { transform: translateX(-60%); } to { transform: translateX(210%); } }
     </style>
   </head>
@@ -26,6 +47,9 @@
         <div class="boot-logo">IMPOSTER<br />GUYS</div>
         <div class="boot-bar"><div></div></div>
         <div class="boot-msg">Loading…</div>
+        <h1 class="boot-h1">Imposter Guys: the free online imposter word game</h1>
+        <p class="boot-p">Everyone gets the same secret word except the imposter. Take turns saying one word out loud,
+          then vote out the bluffer. Play with 3–10 friends in your browser, with voice chat and cute 3D characters. No download.</p>
       </div>
     </div>
     <script src="/config.js"></script>
