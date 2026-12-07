@@ -12,7 +12,7 @@ export type Phase = 'lobby' | 'reveal' | 'clues' | 'discussion' | 'voting' | 're
 export type Role = 'crew' | 'imposter' | 'spectator';
 
 export interface RoomSettings {
-  /** imposters per game (capped by the server so the crew always outnumbers them) */
+  /** imposters per game (the host's choice; only capped by how many players are in the game) */
   imposters: number;
   /** rounds per game: how many words each player says before the vote */
   clueRounds: number;
@@ -25,10 +25,11 @@ export interface RoomSettings {
 }
 
 export const DEFAULT_SETTINGS: RoomSettings = { imposters: 1, clueRounds: 2, turnSecs: 30, discussSecs: 60, voteSecs: 45, hints: 1 };
-/** The crew must always outnumber the imposters. */
-export const maxImposters = (players: number) => Math.max(1, Math.min(3, Math.floor((players - 1) / 2)));
-export const MIN_PLAYERS = 3;
+/** The host chooses freely; the only cap is the number of players actually in the game. */
+export const maxImposters = (players: number) => Math.max(1, players);
+export const MIN_PLAYERS = 2;
 export const MAX_PLAYERS = 10;
+export const MAX_ONLINE_PLAYERS = 15;
 export const REVEAL_SECS = 20;
 
 export interface PublicPlayer {
@@ -71,6 +72,8 @@ export interface RoundResult {
 
 export interface PublicState {
   code: string;
+  /** a Play Now room (strangers): camera and mic stay off on entry */
+  public: boolean;
   hostId: string;
   phase: Phase;
   round: number;
@@ -96,7 +99,7 @@ export interface PublicState {
 }
 
 export type ClientMsg =
-  | { t: 'hello'; action: 'create' | 'join'; code?: string; token: string; profile: string; name: string; look: Look }
+  | { t: 'hello'; action: 'create' | 'join' | 'queue'; code?: string; token: string; profile: string; name: string; look: Look; settings?: Partial<RoomSettings> }
   | { t: 'ready'; v: boolean }
   | { t: 'look'; look: Look }
   | { t: 'cam'; on: boolean }
@@ -114,6 +117,9 @@ export type ClientMsg =
   | { t: 'chat'; text: string }
   | { t: 'emote'; kind: string }
   | { t: 'kick'; id: string }
+  /** report a player to the moderators (see server/reports.ts) */
+  /** `rid` identifies one report submission; a retry of the same submission reuses it */
+  | { t: 'report'; id: string; reason: 'cheating' | 'offensive-name' | 'harassment' | 'inappropriate-camera' | 'spam' | 'other'; details?: string; rid: string }
   | { t: 'signal'; to: string; data: unknown }
   | { t: 'leave' };
 
@@ -123,7 +129,16 @@ export type ServerMsg =
   | { t: 'error'; code: string; msg: string }
   | { t: 'signal'; from: string; data: unknown }
   | { t: 'emote'; from: string; kind: string }
-  | { t: 'bye'; reason: string };
+  | { t: 'bye'; reason: string }
+  /** the outcome of a report, sent only after storage answered */
+  | { t: 'reportResult'; rid: string; target: string; reason: string; ok: boolean; retryable: boolean; code: ReportCode; msg: string }
+  /** a friendly, non-error message */
+  | { t: 'notice'; msg: string }
+  /** Play Now: still waiting; `waiting` players are in the queue, a room starts at `size` */
+  | { t: 'queued'; waiting: number; size: number };
+
+/** Outcome of a report: saved, or why not (retryable: failed, busy). */
+export type ReportCode = 'saved' | 'failed' | 'busy' | 'limit' | 'attempts' | 'gone';
 
 export interface RTCIceServerLike { urls: string | string[]; username?: string; credential?: string }
 

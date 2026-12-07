@@ -1,13 +1,16 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { colorOf } from '../../shared/cosmetics';
-import { MIN_PLAYERS, REVEAL_SECS, maxImposters, type PublicPlayer, type PublicState } from '../../shared/types';
+import { MAX_ONLINE_PLAYERS, MIN_PLAYERS, REVEAL_SECS, type PublicPlayer, type PublicState } from '../../shared/types';
 import { PhasePill, RoleCard } from '../components/game';
 import { Btn, CamButton, ConnectWait, ColorDot, Icon, SoundButton, Timer, click, useCountdown } from '../components/ui';
 import { sound } from '../lib/audio';
 import { faceCam, faceStore } from '../lib/face';
-import { net, netStore, savedRoomCode } from '../lib/net';
+import { isPublicSession, net, netStore, savedRoomCode } from '../lib/net';
 import { navigate } from '../lib/router';
 import { remoteFaces } from '../lib/rtc';
+import { leaveRoom } from '../lib/roomExit';
+import { forRoom, isBlocked, moderationStore, toggleBlock, toggleMute } from '../lib/moderation';
+import { REPORT_REASONS } from '../../shared/validate';
 import { getStage, useScene } from '../lib/stage';
 import { recordGame, settingsStore, toast, useStore } from '../lib/store';
 import { mic, micStore, oneWord, speechSupported, voiceGate } from '../lib/voice';
@@ -20,6 +23,8 @@ export function Room({ code }: { code: string }) {
   const ns = useStore(netStore);
   const face = useStore(faceStore);
   const faces = useStore(remoteFaces);
+  const moderation = useStore(moderationStore);
+  useEffect(() => forRoom(code), [code]);
   const s = ns.state;
   const camOn = face.state === 'on';
   const [chatOpen, setChatOpen] = useState(false);
@@ -37,6 +42,16 @@ export function Room({ code }: { code: string }) {
   }, [speaker, myId]);
   useEffect(() => () => voiceGate.set({ send: true, hear: true, speaker: null }), []);
 
+  // navigating away from the room (back button, a menu link...) is leaving it: end the seat and all media.
+  // Customise is the one exception — it returns to this room (/characters?back=CODE).
+  useEffect(() => () => {
+    setTimeout(() => {
+      const p = location.pathname;
+      const customising = p === '/characters' && new URLSearchParams(location.search).get('back') === code;
+      if (!p.startsWith('/room/') && !customising && netStore.get().state?.code === code) leaveRoom();
+    }, 0);
+  }, [code]);
+
   // entering by URL / refresh: resume our seat, or go through the join form
   useEffect(() => {
     const st = netStore.get();
@@ -44,7 +59,8 @@ export function Room({ code }: { code: string }) {
       if (savedRoomCode() === code) net.connect('join', code);
       else navigate(`/play/online?join=${code}`, true);
     } else if (st.state && st.state.code !== code) navigate(`/room/${st.state.code}`, true);
-    if (settingsStore.get().camAuto && !faceCam.on) void faceCam.start();
+    // Play Now rooms are with strangers: the camera never switches on by itself there
+    if (settingsStore.get().camAuto && !faceCam.on && !isPublicSession() && !netStore.get().state?.public) void faceCam.start();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -88,12 +104,17 @@ export function Room({ code }: { code: string }) {
       getStage()?.hop(turn);
       sound.play(turn === s.you.id ? 'turn' : 'clue');
     }
-    if (p.count !== undefined && s.players.length > p.count) sound.play('join');
+    if (p.count !== undefined && s.players.length > p.count) {
+      sound.play('join');
+      const newcomer = s.players[s.players.length - 1];
+      const meActive = s.players.find((x) => x.id === s.you.id)?.active;
+      if (s.phase !== 'lobby' && meActive && newcomer && !newcomer.active) toast(`${newcomer.name} is in the waiting room — they'll join the next game`);
+    }
     prev.current = { phase: s.phase, round: s.round, turn, count: s.players.length };
   }, [s]);
 
   // results choreography: everyone points at who they voted for, then the party (or the sulk) starts
-  const resultKey = s?.phase === 'results' ? s.round : 0;
+  const resultKey = s?.phase === 'results' && !s.matchOver ? s.round : 0;
   useEffect(() => {
     if (!resultKey) { setPointing(false); return; }
     setPointing(true);
@@ -105,14 +126,48 @@ export function Room({ code }: { code: string }) {
     return () => clearTimeout(t);
   }, [resultKey]);
 
+  const [stageBox, setStageBox] = useState<{top: number; bottom: number}>();
+  // big rooms (and phones from 4 players) stand in rows framed inside the free play area
+  const hasRows = (s?.players.length ?? 0) > 3 && !s?.matchOver;
+  useEffect(() => {
+    if (!hasRows) return;
+    const hud = document.querySelector('.hud');
+    const header = hud?.querySelector('.hud-top');
+    const dock = hud?.querySelector('.dock');
+    if (!hud || !header || !dock) return;
+    const measure = () => {
+      const height = hud.getBoundingClientRect().height;
+      if (!height) return;
+      const top = (header.getBoundingClientRect().bottom + 10) / height;
+      const bottom = (dock.getBoundingClientRect().top - 46) / height;
+      setStageBox(prev => prev?.top === top && prev.bottom === bottom ? prev : { top, bottom });
+    };
+    const observer = new ResizeObserver(measure);
+    for (const el of [hud, header, dock]) observer.observe(el);
+    measure();
+    return () => observer.disconnect();
+  }, [hasRows]);
+
   const scene = useMemo<SceneSpec>(() => {
     if (!s) return { mode: 'ring', actors: [] };
     const r = s.result;
     const turnId = s.phase === 'clues' ? s.turnOrder[s.turnIndex] : null;
     // every word a player has said this game floats over their head, newest last
     const wordsOf = (id: string) => s.clues.filter((c) => c.playerId === id).map((c) => c.text).join(' · ') || null;
-    const rowsDrop = s.players.length >= 4 ? 0.07 : 0;
-    const actors: ActorSpec[] = s.players.map((p, i) => {
+    const rowsDrop = s.players.length > 5 ? 0.04 : 0;
+    // players who joined mid-game wait in the waiting room; they are not part of the game table
+    const meActive = !!s.players.find((p) => p.id === s.you.id)?.active;
+    if (s.phase !== 'lobby' && !s.matchOver && !meActive) {
+      return {
+        mode: 'ring', namesBelow: true, frame: { wide: [0.5, 0.39], tall: [0.5, 0.4] },
+        actors: s.players.filter((p) => !p.active).map((p) => ({
+          id: p.id, look: p.look, name: p.id === s.you.id ? `${p.name} (you)` : p.name, anim: 'idle' as Anim,
+          face: p.id === s.you.id ? (camOn ? 'local' : null) : p.camOn && faces[p.id] ? faces[p.id] : null,
+        })),
+      };
+    }
+    const shown = s.phase === 'lobby' || s.matchOver ? s.players : s.players.filter((p) => p.active);
+    const actors: ActorSpec[] = shown.map((p, i) => {
       const me = p.id === s.you.id;
       let anim: Anim = 'idle';
       let tag: string | undefined;
@@ -132,24 +187,30 @@ export function Room({ code }: { code: string }) {
         else anim = imp ? (r.caughtIds.includes(p.id) ? 'defeat' : 'celebrate') : r.caught ? 'celebrate' : 'shock';
         if (imp) { tag = 'IMPOSTER'; tagKind = 'pink'; }
       }
+      const rank = 1 + s.players.filter(other => other.score > p.score).length;
+      if (s.matchOver) {
+        tag = undefined;
+        anim = rank === 1 ? 'celebrate' : rank <= 3 ? 'dance' : 'idle';
+      }
       const stream = faces[p.id];
       return {
-        id: p.id, look: p.look, name: me ? `${p.name} (you)` : p.name, tag, tagKind, anim,
-        bubble: s.phase === 'clues' || s.phase === 'discussion' || s.phase === 'voting' ? wordsOf(p.id) : null,
-        face: me ? (camOn ? 'local' : null) : p.camOn && stream ? stream : null,
-        dim: !p.connected, glow: p.id === turnId || (s.phase === 'results' && !!r?.imposterIds.includes(p.id)),
-        faceTo: s.phase === 'results' && pointing && r ? r.votes[p.id] ?? null : null,
+        rank: s.matchOver ? rank : undefined, id: p.id, look: p.look, name: me ? `${p.name} (you)` : p.name, tag, tagKind, anim,
+        bubble: s.phase === 'clues' || s.phase === 'discussion' || s.phase === 'voting' ? wordsOf(p.id) : s.phase === 'results' && rank <= 3 ? `#${rank}\u00a0·\u00a0${p.score}\u00a0pts` : null,
+        face: me ? (camOn ? 'local' : null) : p.camOn && stream && !moderation.blocked.includes(p.id) ? stream : null,
+        dim: !p.connected, glow: s.matchOver ? rank === 1 : p.id === turnId || (s.phase === 'results' && !!r?.imposterIds.includes(p.id)),
+        faceTo: !s.matchOver && s.phase === 'results' && pointing && r ? r.votes[p.id] ?? null : null,
       };
     });
     return {
-      mode: 'ring', actors, namesBelow: s.phase === 'lobby', focus: turnId ?? (s.phase === 'results' && !pointing ? r?.imposterId : null),
+      mode: 'ring', actors, box: hasRows ? stageBox : undefined, namesBelow: true, focus: s.matchOver ? null : turnId ?? (s.phase === 'results' && !pointing ? r?.imposterId : null),
       // on tall (phone) screens the Guys stand lower while words are in play, so the word bubbles clear the top bar
       // (phones put 4+ players in two rows, which need to sit a bit lower to clear the top bar)
-      frame: s.phase === 'results' ? { wide: [0.5, 0.27], tall: [0.5, 0.3 + rowsDrop] } : s.phase === 'clues' || s.phase === 'discussion' || s.phase === 'voting' ? { wide: [0.5, 0.42], tall: [0.5, 0.5 + rowsDrop] } : { wide: [0.5, 0.39], tall: [0.5, 0.4 + rowsDrop] },
+      frame: s.matchOver ? { wide: [0.5, 0.38], tall: [0.5, 0.48] } : s.phase === 'results' ? { wide: [0.5, 0.27], tall: [0.5, 0.46] } : s.phase === 'clues' || s.phase === 'discussion' || s.phase === 'voting' ? { wide: [0.5, 0.42], tall: [0.5, s.phase === 'voting' ? 0.48 : 0.40] } : { wide: [0.5, 0.39], tall: [0.5, 0.4 + rowsDrop] },
       // tap a Guy: see their words, fix your own, or (while voting) vote for them
-      onTap: (id) => { if ((s.phase === 'clues' || s.phase === 'discussion' || s.phase === 'voting') && s.players.find((p) => p.id === id)?.active) setSel(id); },
+      // in the lobby and between games this opens the player card (mute, block, report, remove)
+      onTap: (id) => { const p = s.players.find((x) => x.id === id); if (p && (p.active || s.phase === 'lobby' || s.phase === 'results')) setSel(id); },
     };
-  }, [s, faces, camOn, pointing]);
+  }, [s, faces, camOn, pointing, hasRows, stageBox, moderation]);
   useScene(scene);
 
   const left = useCountdown(s?.deadline ?? null, ns.skew);
@@ -183,7 +244,7 @@ export function Room({ code }: { code: string }) {
     if (navigator.share) { try { await navigator.share({ title: 'IMPOSTER GUYS', text: `Join my room ${s.code}!`, url: inviteUrl }); } catch { /* cancelled */ } }
     else void copy(inviteUrl, 'Invite link copied!');
   };
-  const leave = () => { net.leave(); faceCam.stop(); mic.stop(); navigate('/play'); };
+  const leave = () => { leaveRoom(); navigate('/play'); };
   const final = s.matchOver;
   const gameOf = `Game ${s.game}`;
 
@@ -192,20 +253,22 @@ export function Room({ code }: { code: string }) {
     reveal: ['Secret roles', `${gameOf} · hold your card to peek`],
     clues: [turnId === s.you.id ? 'Your word!' : `${name(turnId)}'s word`, `${gameOf} · Round ${s.clueRound}/${s.settings.clueRounds}${s.category ? ` · ${s.category}` : ''}`],
     discussion: ['Discuss!', 'Who is bluffing?'],
-    voting: ['Vote', `${gameOf} · ${s.players.filter((p) => p.voted).length}/${s.players.filter((p) => p.active && p.connected).length} votes in`],
+    voting: [s.you.vote ? 'Vote locked in' : s.you.role === 'spectator' ? 'Voting' : 'Tap a character to vote', `${gameOf} · ${s.players.filter((p) => p.voted).length}/${s.players.filter((p) => p.active && p.connected).length} votes in`],
     results: [final ? 'Final rankings' : s.result?.caught ? 'Imposter caught!' : 'Imposter escaped!', final ? `${s.game} game${s.game === 1 ? '' : 's'} played` : gameOf],
   };
+  const waiting = s.phase !== 'lobby' && !final && !me.active;
+  if (waiting) phaseTitle[s.phase] = ['Waiting room', `${gameOf} in progress · you're in the next one`];
   const total = s.phase === 'reveal' ? REVEAL_SECS : s.phase === 'clues' ? s.settings.turnSecs : s.phase === 'discussion' ? s.settings.discussSecs : s.settings.voteSecs;
 
   return (
-    <div className="hud">
+    <div className="hud" data-phase={s.phase}>
       <div className="hud-top">
         <div className="code-box">
           <div><small>Room code</small><b data-testid="room-code">{s.code}</b></div>
           <button className="icon-btn" aria-label="Copy room code" title="Copy code" onClick={() => { click(); void copy(s.code, 'Room code copied!'); }}>{Icon.copy}</button>
           <button className="icon-btn" aria-label="Share invite link" title="Invite" onClick={() => void share()}>{Icon.share}</button>
         </div>
-        <PhasePill title={phaseTitle[s.phase][0]} sub={phaseTitle[s.phase][1]} timer={s.deadline ? <Timer left={left} total={total} /> : undefined} />
+        <PhasePill title={phaseTitle[s.phase][0]} sub={phaseTitle[s.phase][1]} timer={s.deadline && !waiting ? <Timer left={left} total={total} /> : undefined} />
         <div className="hud-actions">
           <button className="icon-btn" aria-label="Chat" aria-pressed={chatOpen} title="Chat" onClick={() => { click(); setChatOpen((v) => !v); }}>{Icon.chat}</button>
           <MicButton />
@@ -218,9 +281,10 @@ export function Room({ code }: { code: string }) {
 
       <div className="dock">
         <div className={`main panel glass col${s.phase === 'results' ? ' tall' : ''}`} data-testid="dock">
+          {waiting && <WaitingRoom s={s} />}
           {s.notice && s.phase === 'lobby' && <div className="chip yellow" style={{ whiteSpace: 'normal', borderRadius: 14 }}>{s.notice}</div>}
           {s.phase === 'lobby' && <LobbyPanel s={s} me={me} isHost={isHost} onMicCheck={() => setMicCheck(true)} onRules={() => setRulesOpen(true)} />}
-          {s.phase === 'reveal' && (
+          {!waiting && s.phase === 'reveal' && (
             <>
               <RoleCard role={s.you.role ?? 'spectator'} word={s.you.word} category={s.category} hint={s.you.hint} onSeen={() => { if (!s.you.acked) net.send({ t: 'ack' }); }} />
               <div className="row">
@@ -229,8 +293,8 @@ export function Room({ code }: { code: string }) {
               </div>
             </>
           )}
-          {s.phase === 'clues' && <CluePanel s={s} name={name} isHost={isHost} />}
-          {s.phase === 'discussion' && (
+          {!waiting && s.phase === 'clues' && <CluePanel s={s} name={name} isHost={isHost} />}
+          {!waiting && s.phase === 'discussion' && (
             <>
               <Recap s={s} name={name} />
               <div className="row wrap">
@@ -240,9 +304,9 @@ export function Room({ code }: { code: string }) {
               </div>
             </>
           )}
-          {s.phase === 'voting' && <VotePanel s={s} />}
-          {s.phase === 'results' && s.result && <ResultsPanel s={s} isHost={isHost} name={name} final={final} onRules={() => setRulesOpen(true)} />}
-          {s.phase !== 'lobby' && s.phase !== 'reveal' && s.phase !== 'results' && s.you.role !== 'spectator' && <Peek s={s} />}
+          {!waiting && s.phase === 'voting' && <VotePanel s={s} />}
+          {!waiting && s.phase === 'results' && s.result && <ResultsPanel s={s} isHost={isHost} name={name} final={final} onRules={() => setRulesOpen(true)} />}
+          {!waiting && s.phase !== 'lobby' && s.phase !== 'reveal' && s.phase !== 'results' && s.you.role !== 'spectator' && <Peek s={s} />}
         </div>
         {(chatOpen || s.phase === 'lobby' || s.phase === 'discussion') && <Chat s={s} open={chatOpen} onClose={() => setChatOpen(false)} />}
       </div>
@@ -337,6 +401,7 @@ function MicCheck({ onClose }: { onClose: () => void }) {
             <Btn color={listening ? 'yellow' : 'blue'} onClick={test}>{listening ? 'Listening…' : heard ? 'Try another word' : 'Test voice → word'}</Btn>
           </>
         ) : <p className="muted">This browser cannot turn speech into text (try Chrome). You can still talk to the room and type your words.</p>}
+        {speechSupported() && <p className="muted fine" data-testid="speech-disclosure">Speech-to-text is done by your browser; some browsers (like Chrome) send the audio to their speech service. You can always type instead.</p>}
         {err && <p className="muted" style={{ color: 'var(--red)' }}>{err}</p>}
     </Modal>
   );
@@ -346,8 +411,7 @@ const HINT_NAMES = ['Off', 'Category', 'Category + clue'];
 
 function RulesSummary({ s }: { s: PublicState }) {
   const st = s.settings;
-  const cap = maxImposters(Math.max(s.players.filter((p) => p.connected).length, MIN_PLAYERS));
-  const imps = Math.min(st.imposters, cap);
+  const imps = st.imposters;
   return (
     <div className="order" data-testid="rules-summary">
       <span className="chip">{imps} imposter{imps === 1 ? '' : 's'}</span>
@@ -363,11 +427,10 @@ function RulesSummary({ s }: { s: PublicState }) {
 function RulesSheet({ s, isHost, onClose }: { s: PublicState; isHost: boolean; onClose: () => void }) {
   const st = s.settings;
   const canEdit = isHost && (s.phase === 'lobby' || s.phase === 'results');
-  const cap = maxImposters(Math.max(s.players.filter((p) => p.connected).length, MIN_PLAYERS));
   const setting = (k: keyof PublicState['settings'], v: number) => { click(); net.send({ t: 'settings', settings: { [k]: v } }); };
   const rows: [keyof PublicState['settings'], string, string, number[], (v: number) => string][] = [
-    ['imposters', 'Imposters per game', 'How many players get no secret word.', [1, 2, 3], (v) => String(v)],
-    ['clueRounds', 'Rounds per game', 'A round = everyone says ONE word, in turn. 2 rounds = 2 words each.', [1, 2, 3, 4, 5], (v) => String(v)],
+    ['imposters', 'Imposters per game', 'How many players get no secret word. Your choice — if you pick as many as there are players, everyone is an imposter.', [], (v) => String(v)],
+    ['clueRounds', 'Rounds per game', 'A round = everyone says ONE word, in turn. 2 rounds = 2 words each.', [], (v) => String(v)],
     ['turnSecs', 'Time to say a word', 'How long each player has on their turn.', [15, 20, 30, 45, 60], (v) => `${v}s`],
     ['discussSecs', 'Talk time before the vote', 'Everyone can speak (mic) or chat to work out who the imposter is.', [0, 30, 60, 120], (v) => (v ? `${v}s` : 'Off')],
     ['voteSecs', 'Vote timer', 'Time to tap the Guy you suspect.', [30, 45, 60], (v) => `${v}s`],
@@ -383,13 +446,35 @@ function RulesSheet({ s, isHost, onClose }: { s: PublicState; isHost: boolean; o
       </div>
       {rows.map(([k, label, help, opts, fmt]) => (
         <label key={k} className="field rule">{label}
-          <div className="tabs">{opts.map((o) => <button key={o} type="button" data-set={`${k}-${o}`} className={st[k] === o ? 'on' : ''} disabled={!canEdit || (k === 'imposters' && o > cap)} onClick={() => setting(k, o)}>{fmt(o)}</button>)}</div>
-          <small>{help}{k === 'imposters' && cap < 3 ? ` (${cap === 1 ? '2 need 5+ players' : '3 need 7+ players'})` : ''}</small>
+          {k === 'imposters' || k === 'clueRounds'
+            ? (
+              // free choice: any number of imposters (up to the players in the game) and up to 10 rounds
+              <div className="stepper" data-testid={`step-${k}`}>
+                <button type="button" aria-label={`Fewer ${label.toLowerCase()}`} data-set={`${k}-down`} disabled={!canEdit || st[k] <= 1} onClick={() => setting(k, st[k] - 1)}>−</button>
+                <b>{st[k]}</b>
+                <button type="button" aria-label={`More ${label.toLowerCase()}`} data-set={`${k}-up`} disabled={!canEdit || st[k] >= (k === 'imposters' ? MAX_ONLINE_PLAYERS : 10)} onClick={() => setting(k, st[k] + 1)}>+</button>
+              </div>
+            )
+            : <div className="tabs">{opts.map((o) => <button key={o} type="button" data-set={`${k}-${o}`} className={st[k] === o ? 'on' : ''} disabled={!canEdit} onClick={() => setting(k, o)}>{fmt(o)}</button>)}</div>}
+          <small>{help}</small>
         </label>
       ))}
       {!canEdit && <p className="muted">{isHost ? 'You can change the rules between games.' : 'Only the host can change these.'}</p>}
       <Btn color="pink" block onClick={onClose}>Done</Btn>
     </Modal>
+  );
+}
+
+/** Shown to someone who joined while a game was running. */
+function WaitingRoom({ s }: { s: PublicState }) {
+  const playing = s.players.filter((p) => p.active).length;
+  const waitingNames = s.players.filter((p) => !p.active).map((p) => p.name);
+  return (
+    <div className="col center" data-testid="waiting-room" style={{ gap: 8 }}>
+      <h3>You're in the waiting room</h3>
+      <p className="muted">{playing} players are in the middle of a game. You'll join automatically when the next game starts.</p>
+      {waitingNames.length > 1 && <div className="row wrap" style={{ justifyContent: 'center', gap: 6 }}>{waitingNames.map((n) => <span key={n} className="chip">{n}</span>)}</div>}
+    </div>
   );
 }
 
@@ -402,7 +487,7 @@ function LobbyPanel({ s, me, isHost, onMicCheck, onRules }: { s: PublicState; me
       <div className="row wrap">
         <div className="lobby-head">
           <h3>{isHost ? "You're the host" : `Waiting for ${s.players.find((p) => p.id === s.hostId)?.name ?? 'the host'}`}</h3>
-          <p className="muted" data-testid="lobby-status">{why}</p>
+          <p className="muted" data-testid="lobby-status"><span className="lobby-full-status">{why}</span><span className="lobby-ready-count">{present.length < MIN_PLAYERS ? why : `${present.length - unready.length}/${present.length} ready`}</span></p>
         </div>
         <div className="row wrap lobby-btns">
           <Btn size="small" id="rules" onClick={() => { click(); onRules(); }}>{isHost ? 'Rules' : 'How to play'}</Btn>
@@ -505,6 +590,7 @@ function CluePanel({ s, name, isHost }: { s: PublicState; name: (id: string) => 
               </form>
             )}
             <p className="muted">🔇 Everyone else's mic is off while you speak, so only your voice is heard.</p>
+            {speechSupported() && !typing && <p className="muted fine" data-testid="speech-disclosure">Speech-to-text is done by your browser; some browsers (like Chrome) send the audio to their speech service. You can always type instead.</p>}
           </>
         )
       ) : (
@@ -519,6 +605,89 @@ function CluePanel({ s, name, isHost }: { s: PublicState; name: (id: string) => 
 }
 
 /** Opens when a Guy is tapped: their words, an editor for your own, and the vote button during voting. */
+const REASON_TEXT: Record<(typeof REPORT_REASONS)[number], string> = {
+  cheating: 'Cheating', 'offensive-name': 'Offensive name', harassment: 'Harassment', 'inappropriate-camera': 'Inappropriate camera', spam: 'Spam', other: 'Something else',
+};
+
+/** Mute / block (just for you), report (to the moderators) and, for the host, remove from the room. */
+function PlayerSafety({ s, id, name, onClose }: { s: PublicState; id: string; name: string; onClose: () => void }) {
+  const mod = useStore(moderationStore);
+  const [reporting, setReporting] = useState(false);
+  // the report flow: pick a reason -> sending -> the server's answer for THIS submission (matched by request id).
+  // A dropped connection or a missing answer ends "Sending…" and keeps the reason; Retry reuses the same id,
+  // so the server never stores the same report twice.
+  type Reason = (typeof REPORT_REASONS)[number];
+  type ReportUi = { rid: string; reason: Reason; status: 'sending' | 'failed' | 'sent' | 'blocked'; msg?: string };
+  const [report, setReport] = useState<ReportUi | null>(null);
+  const online = useStore(netStore).status === 'online';
+  const pending = useRef<ReportUi | null>(null);
+  pending.current = report;
+  useEffect(() => { const off = net.on((m) => {
+    if (m.t !== 'reportResult' || m.rid !== pending.current?.rid) return; // a late answer to another submission is ignored
+    setReport((r) => (r && r.rid === m.rid ? { ...r, status: m.ok ? 'sent' : m.retryable ? 'failed' : 'blocked', msg: m.msg } : r));
+    if (m.ok) setReporting(false);
+  }); return () => { off(); }; }, [id]);
+  // the connection dropped while sending: stop waiting, keep the reason, retry once we're back
+  useEffect(() => {
+    if (!online && report?.status === 'sending') setReport({ ...report, status: 'failed', msg: 'Connection lost before the report was confirmed. Retry when you are back online.' });
+  }, [online, report]);
+  // no answer in time
+  useEffect(() => {
+    if (report?.status !== 'sending') return;
+    const rid = report.rid;
+    const t = setTimeout(() => setReport((r) => (r && r.rid === rid && r.status === 'sending' ? { ...r, status: 'failed', msg: 'No answer from the server yet. Retry to make sure it was sent.' } : r)), 15_000);
+    return () => clearTimeout(t);
+  }, [report?.rid, report?.status]);
+  const newRid = () => `r${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
+  /** a new reason is a new submission; Retry resends the same submission (same request id) */
+  const sendReport = (reason: Reason, rid = newRid()) => {
+    if (netStore.get().status !== 'online') return;
+    setReport({ rid, reason, status: 'sending' });
+    net.send({ t: 'report', id, reason, rid });
+  };
+  const [confirmKick, setConfirmKick] = useState(false);
+  const muted = mod.muted.includes(id);
+  const blocked = mod.blocked.includes(id);
+  const isHost = s.hostId === s.you.id;
+  return (
+    <div className="safety" data-testid="player-safety">
+      <div className="row wrap">
+        <Btn size="small" id="mute-player" onClick={() => toggleMute(id)}>{muted ? 'Unmute' : 'Mute'}</Btn>
+        <Btn size="small" id="block-player" onClick={() => toggleBlock(id)}>{blocked ? 'Unblock' : 'Block'}</Btn>
+        <Btn size="small" id="report-player" onClick={() => setReporting((v) => !v)}>Report</Btn>
+        {isHost && <Btn size="small" id="remove-player" onClick={() => setConfirmKick(true)}>Remove</Btn>}
+      </div>
+      {blocked && <p className="muted fine">Blocked: you won't hear {name}, see their chat or their camera. Only you are affected.</p>}
+      {reporting && (
+        <div className="row wrap" role="group" aria-label="Report reason" data-testid="report-reasons">
+          {REPORT_REASONS.map((r) => (
+            <Btn key={r} size="small" color={report?.reason === r ? 'pink' : 'yellow'} id={`report-${r}`} disabled={!online || report?.status === 'sending'} onClick={() => sendReport(r)}>
+              {REASON_TEXT[r]}
+            </Btn>
+          ))}
+        </div>
+      )}
+      {reporting && !online && report?.status !== 'failed' && <p className="muted fine" data-testid="report-offline">Reconnecting… reports can be sent once you're back online.</p>}
+      {report?.status === 'sending' && <p className="muted fine" data-testid="report-status">Sending your report…</p>}
+      {report?.status === 'failed' && (
+        <div className="row wrap" data-testid="report-status">
+          <span className="grow muted" style={{ color: 'var(--red)' }}>{report.msg} ({REASON_TEXT[report.reason]})</span>
+          <Btn size="small" color="pink" id="retry-report" disabled={!online} onClick={() => sendReport(report.reason, report.rid)}>{online ? 'Retry' : 'Waiting for connection…'}</Btn>
+        </div>
+      )}
+      {report?.status === 'blocked' && <p className="muted fine" data-testid="report-status">{report.msg}</p>}
+      {report?.status === 'sent' && <p className="muted fine" data-testid="report-status">✓ {report.msg}</p>}
+      {confirmKick && (
+        <div className="row wrap">
+          <span className="grow muted">Remove {name}? They can't come back into this room.</span>
+          <Btn size="small" color="pink" id="confirm-remove" onClick={() => { net.send({ t: 'kick', id }); onClose(); }}>Remove</Btn>
+          <Btn size="small" onClick={() => setConfirmKick(false)}>Cancel</Btn>
+        </div>
+      )}
+    </div>
+  );
+}
+
 function WordsSheet({ s, id, onClose }: { s: PublicState; id: string; onClose: () => void }) {
   const p = s.players.find((x) => x.id === id)!;
   const me = id === s.you.id;
@@ -534,10 +703,11 @@ function WordsSheet({ s, id, onClose }: { s: PublicState; id: string; onClose: (
         {!words.length && <p className="muted">{me ? "You haven't said a word yet." : 'No words yet.'}</p>}
         {words.map((c) => me
           ? <EditWord key={c.round} round={c.round} text={c.text} edited={!!c.edited} />
-          : <div key={c.round} className="word-row"><small>Round {c.round}</small><b>{c.text}</b>{c.edited && <i>edited</i>}</div>)}
+          : <div key={c.round} className="word-row"><b>{c.text}</b>{c.edited && <i>edited</i>}</div>)}
         {me && words.length > 0 && <p className="muted">Mic heard it wrong? Fix it here. Everyone sees that a word was edited.</p>}
         {canVote && <Btn color="pink" size="big" block id="vote-this" onClick={() => { sound.play('vote'); net.send({ t: 'vote', target: id }); onClose(); }}>Vote for {p.name}</Btn>}
         {s.phase === 'voting' && !me && s.you.vote && <p className="muted">{s.you.vote === id ? 'You voted for this player.' : 'Your vote is already locked in.'}</p>}
+        {!me && <PlayerSafety s={s} id={id} name={p.name} onClose={onClose} />}
     </Modal>
   );
 }
@@ -548,8 +718,8 @@ function EditWord({ round, text, edited }: { round: number; text: string; edited
   const changed = v.trim() !== '' && v.trim() !== text;
   return (
     <form className="word-row" onSubmit={(e) => { e.preventDefault(); if (changed) net.send({ t: 'edit', round, text: v.trim() }); }}>
-      <small>Round {round}{edited ? ' · edited' : ''}</small>
-      <input className="text" data-edit={round} maxLength={24} value={v} placeholder="Your word" autoComplete="off" autoCapitalize="off" enterKeyHint="done" onChange={(e) => setV(e.target.value.replace(/\s+/g, ''))} />
+      {edited && <small>Edited</small>}
+      <input className="text" aria-label={`Edit word ${round}`} data-edit={round} maxLength={24} value={v} placeholder="Your word" autoComplete="off" autoCapitalize="off" enterKeyHint="done" onChange={(e) => setV(e.target.value.replace(/\s+/g, ''))} />
       <Btn size="small" color="mint" type="submit" disabled={!changed}>Save</Btn>
     </form>
   );
@@ -587,17 +757,18 @@ function Peek({ s }: { s: PublicState }) {
 
 function ResultsPanel({ s, isHost, name, final, onRules }: { s: PublicState; isHost: boolean; name: (id: string) => string; final: boolean; onRules: () => void }) {
   const r = s.result!;
-  const board = [...s.players].sort((a, b) => b.score - a.score);
+  // the final ranking includes everyone; a single game's results only the players who played it
+  const board = (final ? [...s.players] : s.players.filter((p) => p.active)).sort((a, b) => b.score - a.score);
   const many = r.imposterIds.length > 1;
   const champs = board.filter((p) => p.score === board[0].score);
   return (
     <>
       <div className="result-hero">
-        <div className={`big ${r.caught ? 'crew' : 'imp'}`} data-testid="result-title">{r.caught ? 'The crew wins!' : many ? 'The imposters win!' : 'The imposter wins!'}</div>
+        {!final && <><div className={`big ${r.caught ? 'crew' : 'imp'}`} data-testid="result-title">{r.caught ? 'The crew wins!' : many ? 'The imposters win!' : 'The imposter wins!'}</div>
         <p style={{ marginTop: 6 }}>
           {r.imposterIds.map((id, i) => <span key={id}>{i > 0 && ', '}<b data-testid="imposter-name">{name(id)}</b> ({r.caughtIds.includes(id) ? 'caught' : 'escaped'})</span>)}
           {many ? ' were the imposters.' : ' was the imposter.'} The word was <span className="chip yellow" data-testid="result-word">{r.word}</span>
-        </p>
+        </p></>}
         {final && <p className="champ" data-testid="champion">🏆 {champs.map((p) => p.name).join(' & ')} win{champs.length === 1 ? 's' : ''} after {s.game} game{s.game === 1 ? '' : 's'} with {board[0].score} point{board[0].score === 1 ? '' : 's'}!</p>}
       </div>
       {!final && <div className="votes-list" aria-label="Who voted for whom">
@@ -609,12 +780,14 @@ function ResultsPanel({ s, isHost, name, final, onRules }: { s: PublicState; isH
       </div>}
       <h3 className="center">{final ? 'Final rankings' : 'Rankings so far'}</h3>
       <div className="list" aria-label="Scoreboard">
-        {board.map((p, i) => (
+        {/* only the top 5 (and your own place, if you're further down) */}
+        {board.filter((p, i) => i < 5 || p.id === s.you.id).map((p) => (
           <div className="li" key={p.id} style={{ padding: '5px 12px' }}>
-            <span className={`rank r${i + 1}`} style={{ width: 28, height: 28, fontSize: 14 }}>{i + 1}</span><ColorDot hex={colorOf(p.look.color).hex} />
-            <span className="grow">{p.name}</span>{(r.deltas[p.id] ?? 0) > 0 && <span className="delta">+{r.deltas[p.id]}</span>}<span className="pts">{p.score}</span>
+            <span className={`rank r${board.findIndex((other) => other.score === p.score) + 1}`} style={{ width: 28, height: 28, fontSize: 14 }}>{board.findIndex((other) => other.score === p.score) + 1}</span><ColorDot hex={colorOf(p.look.color).hex} />
+            <span className="grow">{p.name}</span>{!final && (r.deltas[p.id] ?? 0) > 0 && <span className="delta">+{r.deltas[p.id]}</span>}<span className="pts">{p.score}</span>
           </div>
         ))}
+        {board.length > 5 && <p className="muted center" style={{ fontSize: 13 }}>+{board.length - 5 - (board.findIndex((p) => p.id === s.you.id) >= 5 ? 1 : 0)} more players</p>}
       </div>
       {isHost ? (
         <div className="row wrap end-row">
@@ -637,7 +810,7 @@ function Chat({ s, open, onClose }: { s: PublicState; open: boolean; onClose: ()
       <div className="row"><h3 className="grow">Table talk</h3>{open && <button className="icon-btn" style={{ width: 34, height: 34 }} aria-label="Close chat" onClick={onClose}>{Icon.close}</button>}</div>
       <div className="log" ref={log} aria-live="polite">
         {!s.chat.length && <span className="muted">Say hi, accuse someone, deny everything.</span>}
-        {s.chat.map((c) => <div key={c.id}><b style={{ color: colorOf(s.players.find((p) => p.id === c.from)?.look.color ?? '').hex, WebkitTextStroke: '0.4px var(--ink)' }}>{c.name}:</b> {c.text}</div>)}
+        {s.chat.filter((c) => !isBlocked(c.from)).map((c) => <div key={c.id}><b style={{ color: colorOf(s.players.find((p) => p.id === c.from)?.look.color ?? '').hex, WebkitTextStroke: '0.4px var(--ink)' }}>{c.name}:</b> {c.text}</div>)}
       </div>
       <div className="emotes">{EMOTES.map(([k, label]) => <button key={k} onClick={() => net.send({ t: 'emote', kind: k })}>{label}</button>)}</div>
       <form onSubmit={(e) => { e.preventDefault(); if (text.trim()) { net.send({ t: 'chat', text }); setText(''); } }}>

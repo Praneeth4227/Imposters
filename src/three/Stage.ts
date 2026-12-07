@@ -20,6 +20,7 @@ export interface ActorSpec {
   face?: 'local' | MediaStream | null;
   dim?: boolean;
   glow?: boolean;
+  rank?: number;
   /** turn towards this other actor (used when votes are revealed) */
   faceTo?: string | null;
 }
@@ -47,7 +48,9 @@ interface Actor {
   hit: THREE.Mesh;
   podium: THREE.Group | null;
   video: HTMLVideoElement | null;
-  videoTex: THREE.VideoTexture | null;
+  videoTex: THREE.Texture | null;
+  /** copies each remote video frame onto a canvas (same colour path as your own face) */
+  copyFrame: (() => void) | null;
   stream: MediaStream | null;
   react: { anim: Anim; until: number } | null;
 }
@@ -173,7 +176,7 @@ export class Stage {
         hit.position.y = 0.95;
         hit.userData.id = s.id;
         ch.root.add(hit);
-        a = { spec: s, ch, slot, pos: new THREE.Vector3(slot.x, slot.y, slot.z), yaw: slot.yaw, label, hit, podium: null, video: null, videoTex: null, stream: null, react: null };
+        a = { spec: s, ch, slot, pos: new THREE.Vector3(slot.x, slot.y, slot.z), yaw: slot.yaw, label, hit, podium: null, video: null, videoTex: null, copyFrame: null, stream: null, react: null };
         if (settled) { // walk in from the back of the island
           a.pos.set(slot.x * 1.5, slot.y, -5.2);
         }
@@ -245,7 +248,15 @@ export class Stage {
       return out;
     }
     // ring: an arc open towards the camera (wide) or stacked rows on stepped podiums (tall)
-    if (!this.tall) {
+    if (this.spec.actors.some(a => a.rank !== undefined)) {
+      const ordered = [...this.spec.actors].sort((a, b) => (a.rank ?? n) - (b.rank ?? n));
+      const positions = Array.from({ length: n }, (_, i) => i - (n - 1) / 2).sort((a, b) => Math.abs(a) - Math.abs(b));
+      return this.spec.actors.map(a => ({
+        x: positions[ordered.indexOf(a)] * 1.55, y: 0.22 + Math.max(0, 4 - (a.rank ?? n)) * 0.55,
+        z: 0, yaw: 0, scale: 1
+      }));
+    }
+    if (!this.tall && n <= 5) {
       // kept inside the props round the rim, so nobody stands inside a windmill or a lollipop
       const R = 3.5;
       const step = Math.min(0.44, 2.2 / Math.max(1, n - 1));
@@ -256,18 +267,24 @@ export class Stage {
         out.push({ x, y: 0.22, z, yaw: Math.atan2(-x * 0.55, 6 - z), scale: 1 });
       }
     } else {
-      const perRow = n <= 3 ? n : n <= 8 ? Math.ceil(n / 2) : Math.ceil(n / 3);
+      const perRow = this.perRow(n);
       const rows = Math.ceil(n / perRow);
       for (let i = 0; i < n; i++) {
         const row = Math.floor(i / perRow);
         const inRow = Math.min(perRow, n - row * perRow);
         const col = i - row * perRow;
         // back rows stand clearly higher (stepped podiums) so their heads and names show above the front row
-        const x = (col - (inRow - 1) / 2) * 1.2;
-        out.push({ x, y: 0.22 + row * 1.55, z: 0.9 - row * 1.0 + (rows - 1) * 0.4, yaw: -x * 0.08, scale: 1 });
+        const x = (col - (inRow - 1) / 2) * (this.tall ? 1.38 : 1.65);
+        out.push({ x, y: 0.22 + row * (this.tall ? 2.65 : 2.95), z: 0.9 - row * 1.0 + (rows - 1) * 0.4, yaw: -x * 0.08, scale: 1 });
       }
     }
     return out;
+  }
+
+  /** How many Guys stand side by side. Phones use two rows from 4 players up, so the group fills the screen instead of a thin strip. */
+  private perRow(n: number) {
+    if (!this.tall) return Math.min(5, n);
+    return n <= 3 ? n : n <= 8 ? Math.ceil(n / 2) : 5;
   }
 
   private setCameraGoal() {
@@ -293,12 +310,20 @@ export class Stage {
       for (const a of this.actors.values()) { halfW = Math.max(halfW, Math.abs(a.slot.x) + 0.85); top = Math.max(top, a.slot.y + 2.3); zBack = Math.min(zBack, a.slot.z); }
       const n = this.actors.size;
       // phones stack big groups in rows: step back a little per extra row so every head and name stays in view
-      const rows = this.tall ? new Set([...this.actors.values()].map((a) => a.slot.y)).size : 1;
-      const d = fit(halfW, this.tall ? 12.5 : 5.6 + 0.42 * n) * zoom * (1 + 0.6 * (rows - 1));
+      const rows = Math.ceil(n / this.perRow(n));
+      const d = Math.max(top / (2 * TAN * 0.55), fit(halfW, this.tall ? 7.8 : 5.6 + 0.42 * n)) * zoom * (1 + 0.12 * (rows - 1));
       this.goalPos.set(0, 2.9 + top * 0.25, d + 1.2);
       this.goalTarget.set(0, top * 0.42, zBack * 0.35);
+      const box = this.spec.box;
+      if (rows > 1 && box) {
+        const span = Math.max(0.22, box.bottom - box.top);
+        const pitch = this.tall ? 0.22 + (rows - 2) * 0.06 : 0.18 + (rows - 2) * 0.04;
+        const distance = Math.max(fit(halfW, 6) * (this.tall && rows > 2 ? 1.04 : 1), (top + 0.35) / (2 * TAN * span)) * zoom;
+        this.goalTarget.set(0, top / 2, 0);
+        this.goalPos.set(0, top / 2 + distance * Math.sin(pitch), 1.5 + distance * Math.cos(pitch));
+      }
       const f = this.spec.focus ? this.actors.get(this.spec.focus) : null;
-      if (f) {
+      if (f && !this.tall && n <= 5) {
         this.goalTarget.lerp(new THREE.Vector3(f.slot.x, f.slot.y + 1, f.slot.z), 0.3);
         this.goalPos.lerp(new THREE.Vector3(f.slot.x, f.slot.y + 1.6, f.slot.z + 5), 0.16);
       }
@@ -317,10 +342,36 @@ export class Stage {
         v.muted = true;
         v.playsInline = true;
         v.autoplay = true;
+        v.setAttribute('playsinline', '');
+        v.style.cssText = 'position:fixed;width:1px;height:1px;pointer-events:none;opacity:0';
+        document.body.appendChild(v);
         v.srcObject = f;
+        const resume = () => { if (v.srcObject && v.paused) void v.play().catch(() => {}); };
+        v.onloadedmetadata = resume;
+        v.oncanplay = resume;
         v.play().catch(() => {});
-        const tex = new THREE.VideoTexture(v);
+        // Remote faces go through a 2D canvas, exactly like your own face does. Uploading the
+        // <video> straight to WebGL washes the colours out in some browsers (notably Safari).
+        const cv = document.createElement('canvas');
+        cv.width = 2;
+        cv.height = 1;
+        const cx = cv.getContext('2d')!;
+        const tex = new THREE.CanvasTexture(cv);
         tex.colorSpace = THREE.SRGBColorSpace;
+        let last = -1;
+        a.copyFrame = () => {
+          if (v.readyState < 2 || !v.videoWidth) return;
+          const t = v.currentTime;
+          if (t === last) return;
+          last = t;
+          if (cv.width !== v.videoWidth || cv.height !== v.videoHeight) {
+            cv.width = v.videoWidth;
+            cv.height = v.videoHeight;
+            tex.dispose(); // size changed: the GPU texture must be recreated
+          }
+          cx.drawImage(v, 0, 0);
+          tex.needsUpdate = true;
+        };
         a.video = v;
         a.videoTex = tex;
         a.stream = f;
@@ -332,9 +383,10 @@ export class Stage {
     }
   }
   private releaseVideo(a: Actor) {
-    if (a.video) { a.video.srcObject = null; a.video = null; }
+    if (a.video) { a.video.srcObject = null; a.video.remove(); a.video = null; }
     a.videoTex?.dispose();
     a.videoTex = null;
+    a.copyFrame = null;
     a.stream = null;
   }
 
@@ -343,6 +395,7 @@ export class Stage {
     const el = a.label;
     el.style.display = s.name ? '' : 'none';
     el.classList.toggle('dim', !!s.dim);
+    el.classList.toggle('crowded', this.spec.mode === 'ring' && this.spec.actors.length >= 5);
     el.classList.toggle('glow', !!s.glow);
     const bubble = el.children[0] as HTMLElement;
     const pill = el.children[1] as HTMLElement;
@@ -464,6 +517,7 @@ export class Stage {
     const { mode } = this.spec;
 
     if (faceCam.version !== this.localVersion) { this.localVersion = faceCam.version; this.localTex.needsUpdate = true; }
+    for (const a of this.actors.values()) a.copyFrame?.();
 
     // camera
     if (mode === 'ambient') {
@@ -471,7 +525,8 @@ export class Stage {
       this.goalPos.set(Math.sin(a) * 13, 5.2, Math.cos(a) * 13 + 1);
       this.goalTarget.set(0, 1.4, -0.5);
     }
-    const sway = settingsStore.get().reducedMotion ? 0 : 1;
+    // gentle drifting camera on the menus only; in a game the view holds still so name tags don't wobble
+    const sway = settingsStore.get().reducedMotion || mode === 'ring' ? 0 : 1;
     this.camPos.lerp(this.goalPos, damp(2.6, dt));
     this.camTarget.lerp(this.goalTarget, damp(3.2, dt));
     this.camera.position.copy(this.camPos);
@@ -480,7 +535,9 @@ export class Stage {
     this.camera.lookAt(this.camTarget);
     const fr = this.spec.frame ? (this.tall ? this.spec.frame.tall : this.spec.frame.wide) : [0.5, 0.5];
     this.frameNow.x += (fr[0] - this.frameNow.x) * damp(3, dt);
-    this.frameNow.y += (fr[1] - this.frameNow.y) * damp(3, dt);
+    const box = mode === 'ring' ? this.spec.box : undefined;
+    const frameY = box ? (box.top + box.bottom) / 2 : fr[1];
+    this.frameNow.y += (frameY - this.frameNow.y) * damp(3, dt);
     this.camera.setViewOffset(this.w, this.h, (0.5 - this.frameNow.x) * this.w, (0.5 - this.frameNow.y) * this.h, this.w, this.h);
 
     if (mode === 'solo' && !this.drag) { this.soloYaw += this.soloVel; this.soloVel *= 0.92; }
@@ -526,6 +583,11 @@ export class Stage {
         this.v.project(this.camera);
         const x = (this.v.x * 0.5 + 0.5) * this.w;
         const y = (-this.v.y * 0.5 + 0.5) * this.h;
+        if (a.label.classList.contains('crowded')) {
+          const spacing = this.tall ? 1.38 : 1.65;
+          const depth = a.pos.distanceTo(this.camera.position);
+          a.label.style.width = Math.max(24, Math.floor(spacing * this.h / (2 * TAN * depth)) - 6) + 'px';
+        } else if (a.label.style.width) a.label.style.width = '';
         const anchorY = this.spec.namesBelow ? '4px' : '-100%';
         a.label.style.transform = `translate(-50%,${anchorY}) translate(${x.toFixed(1)}px,${y.toFixed(1)}px)`;
         a.label.style.opacity = this.v.z < 1 ? '' : '0';
@@ -533,6 +595,7 @@ export class Stage {
     }
 
     // keep the space behind the title clear on the home screen
+    this.world.foregroundClouds.visible = mode !== 'ring';
     this.world.orb.visible = mode !== 'solo' && mode !== 'home';
     for (const w of [...this.world.windmills, ...this.world.islets]) w.visible = mode !== 'home';
     this.world.update(t, dt);

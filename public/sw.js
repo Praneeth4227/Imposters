@@ -1,5 +1,5 @@
 // Minimal offline cache: network-first for navigation, stale-while-revalidate for static assets.
-const CACHE = 'imposter-guys-v2';
+const CACHE = 'imposter-guys-v5';
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(['/', '/icon.svg'])).then(() => self.skipWaiting()));
 });

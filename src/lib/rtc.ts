@@ -1,6 +1,7 @@
 import type { PublicState } from '../../shared/types';
 import { faceCam, faceStore } from './face';
 import { net, netStore } from './net';
+import { isSilenced, moderationStore } from './moderation';
 import { createStore } from './store';
 import { mic, micStore, voiceGate } from './voice';
 
@@ -32,7 +33,9 @@ class FaceMesh {
     netStore.subscribe(() => this.sync());
     faceStore.subscribe(() => this.onCamChange());
     micStore.subscribe(() => this.onMicChange());
-    voiceGate.subscribe(() => { for (const a of this.audio.values()) a.muted = !voiceGate.get().hear; });
+    const applyMutes = () => { for (const [id, a] of this.audio) a.muted = !voiceGate.get().hear || isSilenced(id); };
+    voiceGate.subscribe(applyMutes);
+    moderationStore.subscribe(applyMutes);
     // browsers may refuse to start sound before the first tap: retry on any tap
     window.addEventListener('pointerdown', () => { for (const a of this.audio.values()) if (a.paused) void a.play().catch(() => {}); });
   }
@@ -58,7 +61,7 @@ class FaceMesh {
       this.audio.set(id, el);
     }
     el.srcObject = new MediaStream([track]);
-    el.muted = !voiceGate.get().hear;
+    el.muted = !voiceGate.get().hear || isSilenced(id);
     void el.play().catch(() => {});
   }
 
@@ -100,7 +103,7 @@ class FaceMesh {
     pc.onicecandidate = (e) => { if (e.candidate) net.send({ t: 'signal', to: id, data: { k: 'ice', c: e.candidate.toJSON(), sid } satisfies Sig }); };
     pc.ontrack = (e) => {
       if (e.track.kind === 'audio') return this.playAudio(id, e.track);
-      const stream = e.streams[0] ?? new MediaStream([e.track]);
+      const stream = new MediaStream([e.track]);
       remoteFaces.set({ ...remoteFaces.get(), [id]: stream });
     };
     const rebuild = () => {
@@ -122,11 +125,11 @@ class FaceMesh {
   }
 
   private applyTrack(p: Peer) {
-    const tx = p.pc.getTransceivers()[0];
+    const tx = p.pc.getTransceivers().find(t => t.receiver.track.kind === 'video');
     if (!tx) return;
     const track = faceCam.on ? faceCam.getStream().getVideoTracks()[0] ?? null : null;
     if (tx.sender.track !== track) void tx.sender.replaceTrack(track).catch(() => {});
-    const ax = p.pc.getTransceivers()[1];
+    const ax = p.pc.getTransceivers().find(t => t.receiver.track.kind === 'audio');
     const voice = mic.on ? mic.track() : null;
     if (ax && ax.sender.track !== voice) void ax.sender.replaceTrack(voice).catch(() => {});
   }
@@ -159,9 +162,9 @@ class FaceMesh {
         const p = this.create(from, s.sid, s.inst);
         await p.pc.setRemoteDescription({ type: 'offer', sdp: s.sdp });
         p.hasRemote = true;
-        const tx = p.pc.getTransceivers()[0];
+        const tx = p.pc.getTransceivers().find(t => t.receiver.track.kind === 'video');
         if (tx) tx.direction = 'sendrecv';
-        const ax = p.pc.getTransceivers()[1];
+        const ax = p.pc.getTransceivers().find(t => t.receiver.track.kind === 'audio');
         if (ax) ax.direction = 'sendrecv';
         this.applyTrack(p);
         await p.pc.setLocalDescription(await p.pc.createAnswer());
@@ -198,6 +201,9 @@ class FaceMesh {
       remoteFaces.set(next);
     }
   }
+
+  /** Closes every peer connection (leaving a room). */
+  hangUp() { this.closeAll(); }
 
   private closeAll() {
     this.active = false;

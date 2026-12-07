@@ -1,12 +1,15 @@
+import { randomUUID } from 'node:crypto';
 import { sanitizeLook } from '../shared/cosmetics.ts';
-import { scoreRound } from '../shared/scoring.ts';
+import { pickImposters, scoreRound } from '../shared/scoring.ts';
 import {
-  DEFAULT_SETTINGS, MAX_PLAYERS, MIN_PLAYERS, REVEAL_SECS, maxImposters,
-  type ChatLine, type ClientMsg, type Clue, type Look, type Phase, type PublicState, type RoomSettings, type RoundResult, type ServerMsg,
+  DEFAULT_SETTINGS, MAX_ONLINE_PLAYERS, MIN_PLAYERS, REVEAL_SECS, maxImposters,
+  type ChatLine, type ClientMsg, type ReportCode, type Clue, type Look, type Phase, type PublicState, type RoomSettings, type RoundResult, type ServerMsg,
 } from '../shared/types.ts';
 import { cleanText, clueGivesAwayWord, hintFor, pickWord, shuffle } from '../shared/words.ts';
 
 type Send = (m: ServerMsg) => void;
+/** Closes the socket that currently owns a seat (used when it is replaced or the player is removed). */
+type Close = (code: number, reason: string) => void;
 
 export interface Member {
   id: string;
@@ -21,18 +24,27 @@ export interface Member {
   score: number;
   active: boolean;
   send: Send | null;
+  /** closes the socket that owns this seat */
+  close: Close | null;
   dropTimer: ReturnType<typeof setTimeout> | null;
 }
 
 export interface RoomHooks {
   onEmpty: (room: Room) => void;
   onResult: (room: Room, result: RoundResult, members: Member[]) => void;
+  /** a disconnected player's seat was given up after the grace period (metrics) */
+  onDropped?: (room: Room) => void;
   /** grace periods (ms) before a disconnected player is removed */
   dropLobbyMs?: number;
   dropGameMs?: number;
   /** multiplies every phase timer (used by slow automated test machines) */
   timeScale?: number;
+  /** a player reported another one (see server/reports.ts) */
+  onReport?: (room: Room, report: { reporter: Member; target: Member; reason: string; details: string; recentChat: string[]; requestId: string }) => { ok: boolean } | Promise<{ ok: boolean }>;
 }
+
+/** WebSocket close codes the client understands. */
+export const CLOSE = { replaced: 4000, removed: 4001, revoked: 4002 } as const;
 
 let nextId = 1;
 const clampInt = (v: unknown, lo: number, hi: number, d: number) => {
@@ -74,26 +86,55 @@ export class Room {
   notice: string | null = null;
   private timer: ReturnType<typeof setTimeout> | null = null;
   private used = new Set<string>();
+  private lastCategory = '';
+  /** how often each player has been imposter in this room (keeps the random choice fair over time) */
+  private timesImposter: Record<string, number> = {};
   private chatId = 1;
   private closed = false;
+  /** seats (tokens) and devices (profiles) the host removed: they can't come straight back into this room */
+  private banned = new Set<string>();
+  /** saved reports per player (the quota counts only reports that were actually stored) */
+  private reportsBy = new Map<string, number>();
+  /** every report attempt per player, saved or not, so failures can't hammer storage */
+  private reportAttempts = new Map<string, number>();
+  private reportInFlight = new Set<string>();
+  /**
+   * Report submissions per player, by request id, for the life of this room: a retry of a saved
+   * submission gets the saved answer again (no second write, no extra quota); a retry while the
+   * write is running starts no second write. Bounded: the newest REPORT_IDS_KEPT ids per player.
+   */
+  private reportReqs = new Map<string, Map<string, { state: 'saving' | 'saved' | 'failed'; target: string; targetName: string; reason: string }>>();
+
+  /** unique for every room ever created (codes are reused): reports are keyed by it */
+  readonly instance = randomUUID();
+  /** a Play Now room (set by the matchmaker) */
+  isPublic = false;
 
   constructor(public code: string, private hooks: RoomHooks) {}
 
   // ---------------------------------------------------------------- membership
 
-  join(input: { token: string; profile: string; name: string; look: unknown }, send: Send): Member | { error: string; msg: string } {
+  join(input: { token: string; profile: string; name: string; look: unknown }, send: Send, close: Close | null = null): Member | { error: string; msg: string } {
+    if (this.banned.has(`t:${input.token}`) || (input.profile && this.banned.has(`p:${input.profile}`))) {
+      return { error: 'removed', msg: 'The host removed you from this room.' };
+    }
     const existing = this.members.find((m) => m.token === input.token);
     if (existing) {
-      // reconnect / refresh: re-attach the socket, keep role, score and seat
-      if (existing.send && existing.send !== send) existing.send({ t: 'bye', reason: 'Opened in another tab' });
+      // reconnect / refresh: re-attach the socket, keep role, score and seat.
+      // The old socket (if still open) is told why, then revoked and closed: it can no longer act for this seat.
+      if (existing.send && existing.send !== send) {
+        existing.send({ t: 'bye', reason: 'Opened in another tab' });
+        existing.close?.(CLOSE.replaced, 'replaced');
+      }
       existing.send = send;
+      existing.close = close;
       existing.connected = true;
       if (existing.dropTimer) clearTimeout(existing.dropTimer);
       existing.dropTimer = null;
       this.broadcast();
       return existing;
     }
-    if (this.members.length >= MAX_PLAYERS) return { error: 'full', msg: 'That room is full.' };
+    if (this.members.length >= MAX_ONLINE_PLAYERS) return { error: 'full', msg: 'That room is full.' };
     let name = cleanText(input.name, 14) || 'Guy';
     const taken = (n: string) => this.members.some((m) => m.name.toLowerCase() === n.toLowerCase());
     for (let i = 2; taken(name); i++) name = `${name.replace(/ \d+$/, '').slice(0, 12)} ${i}`;
@@ -102,7 +143,7 @@ export class Room {
       token: input.token, profile: input.profile, name, look: sanitizeLook(input.look),
       ready: false, connected: true, camOn: false, micOn: false, score: 0,
       active: false, // late joiners sit out until the next round starts
-      send, dropTimer: null,
+      send, close, dropTimer: null,
     };
     this.members.push(m);
     if (!this.hostId || !this.get(this.hostId)) this.hostId = m.id;
@@ -110,15 +151,21 @@ export class Room {
     return m;
   }
 
+  /** True only while this socket still owns this seat in this (open) room. */
+  owns(m: Member, send: Send): boolean {
+    return !this.closed && m.send === send && this.members.includes(m);
+  }
+
   disconnect(m: Member, send: Send) {
-    if (m.send !== send) return; // a newer socket already took over
+    if (m.send !== send || !this.members.includes(m)) return; // a newer socket already took over, or the seat is gone
     m.send = null;
+    m.close = null;
     m.connected = false;
     m.camOn = false;
     m.micOn = false;
     if (m.dropTimer) clearTimeout(m.dropTimer);
     const grace = this.phase === 'lobby' ? this.hooks.dropLobbyMs ?? 20_000 : this.hooks.dropGameMs ?? 60_000;
-    m.dropTimer = setTimeout(() => this.remove(m, null), grace);
+    m.dropTimer = setTimeout(() => { this.hooks.onDropped?.(this); this.remove(m, null); }, grace);
     this.reassignHost();
     // don't let an absent player stall the table
     if (this.phase === 'clues' && this.turnOrder[this.turnIndex] === m.id && this.deadline) {
@@ -135,6 +182,9 @@ export class Room {
     if (idx < 0) return;
     if (m.dropTimer) clearTimeout(m.dropTimer);
     if (reason && m.send) m.send({ t: 'bye', reason });
+    // revoke the seat's socket: whatever it sends from now on is ignored, and it is closed
+    if (m.close) m.close(reason === 'left' ? 1000 : CLOSE.removed, reason === 'left' ? 'left' : 'removed');
+    m.close = null;
     m.send = null;
     m.connected = false;
     this.members.splice(idx, 1);
@@ -198,14 +248,7 @@ export class Room {
         break;
       case 'settings':
         if (!isHost || (this.phase !== 'lobby' && this.phase !== 'results')) return this.err(m, 'forbidden', 'Only the host can change the rules, between games.');
-        this.settings = {
-          imposters: clampInt(msg.settings?.imposters, 1, 3, this.settings.imposters),
-          clueRounds: clampInt(msg.settings?.clueRounds, 1, 5, this.settings.clueRounds),
-          turnSecs: clampInt(msg.settings?.turnSecs, 10, 90, this.settings.turnSecs),
-          discussSecs: clampInt(msg.settings?.discussSecs, 0, 300, this.settings.discussSecs),
-          voteSecs: clampInt(msg.settings?.voteSecs, 10, 120, this.settings.voteSecs),
-          hints: clampInt(msg.settings?.hints, 0, 2, this.settings.hints),
-        };
+        this.handleSettings(msg.settings);
         break;
       case 'start':
       case 'next': {
@@ -272,9 +315,16 @@ export class Room {
       case 'kick': {
         if (!isHost || msg.id === m.id) return;
         const target = this.get(msg.id);
-        if (target) this.remove(target, 'The host removed you from the room.');
+        if (!target) return;
+        // room-scoped: the removed seat and device can't simply rejoin this room (see README, moderation limits)
+        this.banned.add(`t:${target.token}`);
+        if (target.profile) this.banned.add(`p:${target.profile}`);
+        this.remove(target, 'The host removed you from the room.');
         return;
       }
+      case 'report':
+        void this.report(m, msg.id, msg.reason, msg.details, msg.rid);
+        return;
       case 'signal': {
         // WebRTC signalling relay — strictly between two members of this same room
         const target = this.get(String(msg.to));
@@ -288,6 +338,66 @@ export class Room {
         return;
     }
     this.broadcast();
+  }
+
+  /** Clamps and stores rule changes (host between games, or the creator when the room is made). */
+  handleSettings(raw: Partial<RoomSettings> | undefined) {
+    this.settings = {
+      imposters: clampInt(raw?.imposters, 1, MAX_ONLINE_PLAYERS, this.settings.imposters),
+      clueRounds: clampInt(raw?.clueRounds, 1, 10, this.settings.clueRounds),
+      turnSecs: clampInt(raw?.turnSecs, 10, 90, this.settings.turnSecs),
+      discussSecs: clampInt(raw?.discussSecs, 0, 300, this.settings.discussSecs),
+      voteSecs: clampInt(raw?.voteSecs, 10, 120, this.settings.voteSecs),
+      hints: clampInt(raw?.hints, 0, 2, this.settings.hints),
+    };
+  }
+
+  /** Most saved reports one player can send per room, most attempts (saved or failed), and request ids remembered per player. */
+  static readonly REPORTS_PER_PLAYER = 5;
+  static readonly REPORT_ATTEMPTS_PER_PLAYER = 10;
+  static readonly REPORT_IDS_KEPT = 20;
+
+  /**
+   * Stores a report and tells the reporter the real outcome, echoing their request id.
+   * The success answer is sent only after storage confirms the write. Every path answers,
+   * so the reporter's screen never waits forever.
+   */
+  private async report(m: Member, targetId: string, reason: string, details: string | undefined, rid: string) {
+    const answer = (code: ReportCode, msg: string, target = targetId, why = reason) =>
+      m.send?.({ t: 'reportResult', rid, target, reason: why, ok: code === 'saved', retryable: code === 'failed' || code === 'busy', code, msg });
+    if (!this.hooks.onReport) return answer('failed', 'Reports are not available right now.');
+    const reqs = this.reportReqs.get(m.id) ?? new Map();
+    this.reportReqs.set(m.id, reqs);
+    const known = reqs.get(rid);
+    // an already saved submission: same answer again, nothing written, no quota used
+    if (known?.state === 'saved') return answer('saved', `Thanks — your report about ${known.targetName} was sent to the moderators.`, known.target, known.reason);
+    // the same submission is still being written: don't start a second write; its result will be sent when it finishes
+    if (known?.state === 'saving') return;
+    const target = this.get(targetId);
+    if (!target || target === m) return answer('gone', "That player isn't in the room any more, so the report wasn't sent.");
+    if ((this.reportsBy.get(m.id) ?? 0) >= Room.REPORTS_PER_PLAYER) return answer('limit', "You've sent the maximum number of reports for this room.");
+    if ((this.reportAttempts.get(m.id) ?? 0) >= Room.REPORT_ATTEMPTS_PER_PLAYER) return answer('attempts', "Reports can't be sent right now. Please try again later.");
+    if (this.reportInFlight.has(m.id)) return answer('busy', 'Your previous report is still being sent. Please try again in a moment.');
+    this.reportAttempts.set(m.id, (this.reportAttempts.get(m.id) ?? 0) + 1);
+    this.reportInFlight.add(m.id);
+    const entry = { state: 'saving' as 'saving' | 'saved' | 'failed', target: target.id, targetName: target.name, reason };
+    reqs.delete(rid);
+    reqs.set(rid, entry);
+    while (reqs.size > Room.REPORT_IDS_KEPT) reqs.delete(reqs.keys().next().value!);
+    let saved = false;
+    try {
+      const recentChat = this.chat.filter((c) => c.from === target.id).slice(-5).map((c) => c.text);
+      saved = (await this.hooks.onReport(this, { reporter: m, target, reason, details: cleanText(details, 200), recentChat, requestId: rid })).ok;
+    } catch {
+      saved = false;
+    } finally {
+      this.reportInFlight.delete(m.id);
+    }
+    entry.state = saved ? 'saved' : 'failed';
+    // m.send is whichever socket owns the seat now, so a reconnected player still gets the answer
+    if (!saved) return answer('failed', "Your report couldn't be sent. Please try again.", target.id);
+    this.reportsBy.set(m.id, (this.reportsBy.get(m.id) ?? 0) + 1);
+    answer('saved', `Thanks — your report about ${target.name} was sent to the moderators.`, target.id);
   }
 
   private err(m: Member, code: string, msg: string) { m.send?.({ t: 'error', code, msg }); }
@@ -309,13 +419,15 @@ export class Room {
   private startRound() {
     const players = this.members.filter((m) => m.connected);
     for (const m of this.members) m.active = m.connected;
-    const pick = pickWord(this.used);
+    const pick = pickWord(this.used, Math.random, this.lastCategory);
+    this.lastCategory = pick.category;
     this.word = pick.word;
     this.category = pick.category;
     this.hint = hintFor(pick.word);
     this.game++;
     const count = Math.min(this.settings.imposters, maxImposters(players.length));
-    this.imposters = new Set(shuffle(players.map((p) => p.id)).slice(0, count));
+    this.imposters = new Set(pickImposters(players.map((p) => p.id), count, this.timesImposter, this.imposters));
+    for (const id of this.imposters) this.timesImposter[id] = (this.timesImposter[id] ?? 0) + 1;
     // keep the circle stable across games; newcomers sit down at the end of it
     const here = new Set(players.map((p) => p.id));
     this.seats = [...this.seats.filter((id) => here.has(id)), ...players.map((p) => p.id).filter((id) => !this.seats.includes(id))];
@@ -469,6 +581,7 @@ export class Room {
     const revealAll = this.phase === 'results';
     return {
       code: this.code,
+      public: this.isPublic,
       hostId: this.hostId,
       phase: this.phase,
       round: this.round,

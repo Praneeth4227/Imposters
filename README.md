@@ -37,13 +37,21 @@ Development (hot reload, client on :5173 proxied to the server on :8787):
 npm run dev
 ```
 
+Node **24** is the supported runtime (`.nvmrc`, `engines` in `package.json`, `render.yaml`).
+
 Tests:
 
 ```bash
-npm test                                   # game rules, privacy and scoring (no browser)
+npm test                                   # game rules + real WebSocket server tests (tests/ws.test.ts)
+npm run smoke                              # health + create/join + one full text-only game (server must be running)
+npm run test:browser                       # camera/mic stop on leave, kick, back button, late permission
 node tests/e2e.mjs                         # 3 phone-sized browsers play a 2-game match
 node tests/offline.mjs                     # pass-the-device mode with the network cut
 ```
+
+`npm run smoke` targets `http://localhost:8787` by default; set `SMOKE_URL` to an explicitly chosen
+staging server to smoke-test a deployment. Operations, moderation, leaderboard and capacity
+testing are documented in [OPERATIONS.md](OPERATIONS.md).
 
 Cameras and microphones only work on `https://` or `localhost` (a browser rule). Both hosts
 below give you https automatically.
@@ -66,6 +74,31 @@ which Netlify does not run, so that part goes on Render. Do it in this order:
 **Vercel instead of Netlify** works the same way: import the repository, add the same
 `VITE_SERVER_URL` environment variable (your Render address), deploy. `vercel.json` is included.
 Like Netlify, Vercel cannot run the game server itself, so step 2 (Render) is still needed.
+
+**The app is at the top level of this repository.** Leave *Root Directory* / *Base directory*
+empty on every host (Render, Railway, Vercel, Netlify). Render can use `render.yaml` from the
+repository root as a Blueprint. Build command `npm ci --include=dev && npm run build`, start
+command `npm start`.
+
+**Live setup (imposterguys.com):** website on Vercel, game server on Railway
+(`https://imposter-guys-production.up.railway.app`, set in `public/config.js` for the live
+domain). Recommended on Railway: `ALLOWED_ORIGINS=https://imposterguys.com,https://www.imposterguys.com`.
+Optional free voice relay: Cloudflare Realtime TURN, with `CF_TURN_KEY_ID` and
+`CF_TURN_API_TOKEN` on the server.
+
+Exact staging settings are in OPERATIONS.md ("Staging setup").
+
+**How the frontend finds the game server:** `VITE_SERVER_URL` is baked into the site at build
+time (Vercel/Netlify environment variable, e.g. `https://imposter-guys.onrender.com`, no trailing
+slash). `public/config.js` (`window.IG_SERVER`) can override it after a build without rebuilding.
+If both are empty the site talks to the server that served it (`npm start`, Render alone).
+The site checks `/api/health` and only treats the server as ready when it answers with the
+game's own JSON (`{"ok":true,"service":"imposter-guys"}`) — an HTML page does not count.
+
+**Required on the game server for the split setup:** set `ALLOWED_ORIGINS` to the frontend
+address, e.g. `ALLOWED_ORIGINS=https://imposter-guys.vercel.app`. When it is unset the server
+accepts game connections from any website (and logs a warning); when it is set, other websites
+are refused. See OPERATIONS.md for every server setting.
 
 No GitHub? Run `npm install && npm run build` on a computer, write your Render address into
 `dist/config.js` (`window.IG_SERVER = "https://..."`) and drag the `dist` folder onto
@@ -172,9 +205,19 @@ WebRTC needs a TURN relay for players behind strict NATs. The server hands ICE s
 players after they join a room; configure them with environment variables, never in
 frontend code:
 
+Preferred: short-lived credentials. Give the server the TURN service's shared secret; it mints a
+fresh username/password for every player when they join a room (TURN REST scheme: coturn
+`use-auth-secret`, and compatible managed services). Credentials expire after `TURN_TTL_SECONDS`
+(default 1 hour), and the secret never reaches a browser:
+
+```bash
+TURN_SECRET=... TURN_URLS=turn:turn.example.com:3478,turns:turn.example.com:5349 npm start
+```
+
+Older options (static credentials, or a full list) still work:
+
 ```bash
 TURN_URL=turn:turn.example.com:3478 TURN_USER=... TURN_PASS=... npm start
-# or the full list:
 ICE_SERVERS='[{"urls":"stun:..."},{"urls":"turn:...","username":"...","credential":"..."}]' npm start
 ```
 
@@ -193,8 +236,7 @@ the cartoon face.
   recogniser and a fake microphone. On some Android phones the browser pauses the voice-chat
   microphone for a moment while speech recognition is listening.
 - **Pass-the-device (offline) mode still uses the old one-imposter, typed-clue flow.**
-- **Mesh video scales to about 10 players**, which is the room limit. Larger rooms would need
-  an SFU.
+- **Online rooms seat 15 players.** Face and voice streams use a peer mesh. Media performance with all 15 cameras enabled has not been verified.
 - **One server process.** See the architecture note above.
 - **Ambient occlusion is faked** with contact shadows under each character rather than a
   screen-space pass, to keep phones fast.

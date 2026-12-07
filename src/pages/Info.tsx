@@ -31,8 +31,8 @@ export function HowTo() {
           <div className="panel glass col" style={{ background: 'var(--yellow)' }}>
             <h3>Scoring</h3>
             <div className="list">
-              <div className="li"><span className="pts">+1</span><span>to the <b>imposter</b> for escaping the vote</span></div>
-              <div className="li"><span className="pts">+1</span><span>to every <b>crewmate</b> who voted for the real imposter</span></div>
+              <div className="li"><span className="pts">+2</span><span>to the <b>imposter</b> for escaping the vote</span></div>
+              <div className="li"><span className="pts">+1</span><span>to every <b>crewmate</b> who voted for an imposter when the crew wins</span></div>
               <div className="li"><span className="pts">+0</span><span>for an imposter who gets caught</span></div>
             </div>
           </div>
@@ -40,7 +40,7 @@ export function HowTo() {
         <div className="grid c2">
           <div className="panel glass col">
             <h3>Two ways to play</h3>
-            <p className="muted"><b>Online:</b> one player creates a room and shares the 5-letter code. 3–10 players, each on their own device. If you join while a round is running you'll watch until the next one starts.</p>
+            <p className="muted"><b>Online:</b> one player creates a room and shares the 5-letter code. 3–15 players, each on their own device. If you join while a round is running you'll watch until the next one starts.</p>
             <p className="muted"><b>Offline:</b> one device for the whole group. Pass it around, hold the button to peek at your role, then give clues out loud.</p>
             <div className="row wrap"><Btn color="pink" onClick={() => navigate('/play/online')}>Play Online</Btn><Btn color="yellow" onClick={() => navigate('/play/offline')}>Play Offline</Btn></div>
           </div>
@@ -65,10 +65,12 @@ export function Leaderboard() {
   const [tab, setTab] = useState<'global' | 'local'>('global');
   const [rows, setRows] = useState<LeaderRow[] | null>(null);
   const [err, setErr] = useState(false);
+  // online rankings are switched off on the server until they can be stored durably and fairly
+  const [enabled, setEnabled] = useState(true);
   const load = () => {
     setRows(null);
     setErr(false);
-    fetch(apiUrl('/api/leaderboard')).then((r) => { if (!r.ok) throw new Error(); return r.json(); }).then((d) => setRows(d.rows)).catch(() => setErr(true));
+    fetch(apiUrl('/api/leaderboard')).then((r) => { if (!r.ok) throw new Error(); return r.json(); }).then((d) => { setEnabled(d.enabled !== false); setRows(d.rows ?? []); }).catch(() => setErr(true));
   };
   useEffect(load, []);
   const local = Object.entries(profile.local).map(([name, v]) => ({ name, ...v })).sort((a, b) => b.points - a.points || b.wins - a.wins);
@@ -85,6 +87,7 @@ export function Leaderboard() {
           {tab === 'global' && (
             err ? <div className="empty"><b>Can't reach the leaderboard</b>You seem to be offline.<div style={{ marginTop: 12 }}><Btn size="small" onClick={load}>Try again</Btn></div></div>
               : !rows ? <div className="empty"><div className="spinner" /></div>
+                : !enabled ? <div className="empty" data-testid="leaderboard-off"><b>Online rankings are coming soon</b>We'll switch them on once scores can be kept safely and fairly. Your own stats are on your Profile, and offline scores are in the other tab.</div>
                 : !rows.length ? <div className="empty"><b>No scores yet</b>Be the first — play a round online.<div style={{ marginTop: 12 }}><Btn color="pink" onClick={() => navigate('/play/online')}>Play Online</Btn></div></div>
                   : (
                     <div className="list">
