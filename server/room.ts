@@ -109,6 +109,8 @@ export class Room {
   readonly instance = randomUUID();
   /** a Play Now room (set by the matchmaker) */
   isPublic = false;
+  /** shown in the public room list: anyone can join it from Play Now (created as a public room) */
+  listed = false;
 
   constructor(public code: string, private hooks: RoomHooks) {}
 

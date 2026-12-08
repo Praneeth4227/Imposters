@@ -1,15 +1,17 @@
-import { useEffect, useRef, useState } from 'react';
+import { Suspense, lazy, useEffect, useRef, useState } from 'react';
 import { Nav, Toasts } from './components/ui';
 import { sound } from './lib/audio';
 import { useRoute } from './lib/router';
 import { setStage } from './lib/stage';
-import { Characters } from './pages/Characters';
 import { Home } from './pages/Home';
 import { HowTo, Leaderboard, ProfilePage, SettingsPage } from './pages/Info';
 import { Offline } from './pages/Offline';
 import { OnlineSetup, PlayMenu } from './pages/Play';
 import { Room } from './pages/Room';
-import { Stage } from './three/Stage';
+import type { Stage } from './three/Stage';
+
+// the 3D engine and the character editor load in the background, so the menus appear straight away
+const Characters = lazy(() => import('./pages/Characters').then((m) => ({ default: m.Characters })));
 
 export function App() {
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -29,18 +31,23 @@ export function App() {
 
   useEffect(() => {
     let stage: Stage | null = null;
-    try {
-      stage = new Stage(canvas.current!, labels.current!);
-      stage.onBoing = () => sound.play('pop');
-      setStage(stage);
-    } catch (e) {
-      console.error('WebGL unavailable', e);
-      setWebgl(false);
-    }
+    let gone = false;
+    void import('./three/Stage').then(({ Stage }) => {
+      if (gone || !canvas.current || !labels.current) return;
+      try {
+        stage = new Stage(canvas.current, labels.current);
+        stage.onBoing = () => sound.play('pop');
+        setStage(stage);
+        canvas.current.classList.add('ready');
+      } catch (e) {
+        console.error('WebGL unavailable', e);
+        setWebgl(false);
+      }
+    }).catch(() => setWebgl(false));
     const unlock = () => sound.unlock();
     window.addEventListener('pointerdown', unlock);
     window.addEventListener('keydown', unlock);
-    return () => { setStage(null); stage?.dispose(); window.removeEventListener('pointerdown', unlock); window.removeEventListener('keydown', unlock); };
+    return () => { gone = true; setStage(null); stage?.dispose(); window.removeEventListener('pointerdown', unlock); window.removeEventListener('keydown', unlock); };
   }, []);
 
   const inGame = path.startsWith('/room/') || path === '/play/offline';
@@ -63,7 +70,7 @@ export function App() {
       <div id="stage-labels" ref={labels} />
       <div className="app">
         {!inGame && <Nav />}
-        <main className="page" key={path} style={{ display: 'flex' }}>{page}</main>
+        <main className="page" key={path} style={{ display: 'flex' }}><Suspense fallback={null}>{page}</Suspense></main>
       </div>
       <Toasts />
     </>

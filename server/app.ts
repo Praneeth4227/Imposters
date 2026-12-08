@@ -3,7 +3,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { extname, isAbsolute, join, relative, resolve } from 'node:path';
 import { monitorEventLoopDelay } from 'node:perf_hooks';
 import { WebSocketServer, type WebSocket } from 'ws';
-import type { ServerMsg } from '../shared/types.ts';
+import { MAX_ONLINE_PLAYERS, type PublicRoomInfo, type ServerMsg } from '../shared/types.ts';
 import { parseClientMsg } from '../shared/validate.ts';
 import { cleanText } from '../shared/words.ts';
 import { loadConfig, type ServerConfig } from './config.ts';
@@ -105,6 +105,21 @@ export function createGameServer(config: ServerConfig = loadConfig(), deps: { re
     }
     if (pathname.startsWith('/api/')) {
       res.setHeader('access-control-allow-origin', '*');
+      if (pathname === '/api/rooms') {
+        // the public room list for Play Now: only rooms created as public, with someone in them
+        if (!cfg.matchmaking.enabled) return json(res, 200, { enabled: false, rooms: [] });
+        const list: PublicRoomInfo[] = [];
+        for (const r of rooms.values()) {
+          if (!r.listed) continue;
+          const here = r.members.filter((m) => m.connected);
+          if (!here.length) continue;
+          const host = r.members.find((m) => m.id === r.hostId) ?? here[0];
+          list.push({ code: r.code, host: host.name, color: host.look.color, players: here.length, max: MAX_ONLINE_PLAYERS, status: r.phase === 'lobby' ? 'lobby' : 'playing' });
+        }
+        // rooms still in the lobby first, then the fullest
+        list.sort((a, b) => (a.status === b.status ? b.players - a.players : a.status === 'lobby' ? -1 : 1));
+        return json(res, 200, { enabled: true, rooms: list.slice(0, 50) });
+      }
       if (pathname === '/api/health') return json(res, 200, { ok: true, service: SERVICE, rooms: rooms.size, reportStore: reports.kind ?? 'custom', release: cfg.release || undefined, matchmaking: cfg.matchmaking.enabled });
       if (pathname === '/api/leaderboard') {
         return json(res, 200, cfg.leaderboardEnabled ? { enabled: true, rows: leaderboard.top(50) } : { enabled: false, rows: [] });
@@ -294,6 +309,8 @@ export function createGameServer(config: ServerConfig = loadConfig(), deps: { re
           if (rooms.size >= L.maxRooms) return refuse('busy', 'The game is very busy right now. Please try again in a few minutes.');
           const r = makeRoom();
           if (msg.settings) r.handleSettings(msg.settings);
+          // a public room: listed for everyone in Play Now, with the strangers' defaults (camera and mic start off)
+          if (msg.listed && cfg.matchmaking.enabled) { r.listed = true; r.isPublic = true; }
           target = r;
         } else {
           if (failedJoins.exhausted(ip)) return refuse('limit', 'Too many wrong room codes. Please wait a few minutes.');

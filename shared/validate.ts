@@ -87,6 +87,7 @@ export function parseClientMsg(raw: unknown): ClientMsg | null {
         && (m.action !== 'join' || str(m.code, LIMITS.code, 1))
         && look(m.look)
         && (m.settings === undefined || settings(m.settings))
+        && (m.listed === undefined || bool(m.listed))
         ? (m as ClientMsg) : null;
     case 'ready':
       return bool(m.v) ? (m as ClientMsg) : null;

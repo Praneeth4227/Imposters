@@ -41,6 +41,7 @@ a { color: inherit; }
 
 /* ---------- 3D stage behind everything ---------- */
 #stage { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: pan-y; outline: none; }
+#stage { opacity: 0; transition: opacity .5s ease; } #stage.ready { opacity: 1; } /* the 3D scene fades in once loaded */
 #stage-labels { position: fixed; inset: 0; pointer-events: none; overflow: hidden; z-index: 1; }
 .no-webgl { position: fixed; inset: 0; background: radial-gradient(circle at 50% 70%, #ffe9c2, transparent 50%), linear-gradient(#58b4ff, #bfe6ff 55%, #ffd6ec); }
 
@@ -325,6 +326,23 @@ input.text.big-word { font-family: var(--display); font-size: 22px; font-weight:
 .list + .row, h3.center { margin-top: 2px; }
 
 .version { position: fixed; left: 8px; bottom: calc(4px + var(--safe-b)); font-size: 10px; font-weight: 800; color: var(--ink); opacity: .55; pointer-events: none; z-index: 3; }
+
+/* ---------- Play Online panel ---------- */
+.play-panel { gap: 12px; }
+.play-panel h2 { margin: 0; }
+.name-row { display: flex; align-items: center; gap: 8px; }
+.name-row input.text { flex: 1; padding: 10px 12px; }
+.me-dot { width: 40px; height: 40px; flex: none; border-radius: 50%; border: 3px solid var(--ink); box-shadow: 0 3px 0 var(--ink); cursor: pointer; pointer-events: auto; }
+.play-panel .or { text-align: center; font-size: 12px; font-weight: 900; text-transform: uppercase; letter-spacing: .08em; color: var(--ink-soft); }
+.two-btns { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.two-btns .btn { padding-left: 8px; padding-right: 8px; font-size: 16px; white-space: normal; line-height: 1.1; }
+.tabs.vis button { font-size: 14px; padding: 7px 8px; }
+.mini-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; background: #fff; border: 2.5px solid var(--ink); border-radius: 14px; padding: 6px 8px 6px 12px; font-weight: 900; font-size: 14px; }
+.room-list { display: flex; flex-direction: column; gap: 8px; max-height: 300px; overflow-y: auto; }
+.room-row { display: flex; align-items: center; gap: 10px; background: #fff; border: 2.5px solid var(--ink); border-radius: 14px; padding: 8px 10px; color: var(--ink); }
+.room-row b { display: block; font-size: 15px; }
+.room-row small { display: block; font-size: 12px; color: var(--ink-soft); font-weight: 800; }
+.empty-rooms { padding: 18px 0; line-height: 1.5; }
 
 /* ---------- responsive ---------- */
 @media (max-width: 1100px) { .chat.float { display: none; } }

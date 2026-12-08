@@ -1,5 +1,5 @@
 import type { FaceLandmarker } from '@mediapipe/tasks-vision';
-import { drawDefaultFace, packInto } from '../three/faceTex';
+import { drawDefaultFace, packInto } from '../three/faceDraw';
 import { createStore } from './store';
 
 /**

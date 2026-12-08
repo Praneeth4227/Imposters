@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { colorOf } from '../../shared/cosmetics';
-import { Btn, CameraRow, ColorDot, ConnectWait, Icon, click } from '../components/ui';
+import { Btn, ColorDot, ConnectWait, Icon, Toggle, click, toggleCamera } from '../components/ui';
 import { faceCam, faceStore } from '../lib/face';
 import { mic } from '../lib/voice';
 import { apiUrl, net, netStore, savedRoomCode } from '../lib/net';
@@ -8,6 +8,7 @@ import { navigate, useRoute } from '../lib/router';
 import { useScene } from '../lib/stage';
 import { profileStore, settingsStore, useStore } from '../lib/store';
 import type { SceneSpec } from '../three/Stage';
+import type { PublicRoomInfo } from '../../shared/types';
 
 const AMBIENT_CAST: SceneSpec['actors'] = [
   { id: 'amb0', look: { color: 'tangerine', pattern: 'belly', hat: 'sprout', acc: 'backpack', face: 'classic' }, anim: 'dance' },
@@ -47,22 +48,36 @@ export function PlayMenu() {
   );
 }
 
+type View = 'home' | 'join' | 'browse';
+
 export function OnlineSetup() {
   const { query } = useRoute();
   const profile = useStore(profileStore);
   const face = useStore(faceStore);
   const netState = useStore(netStore);
-  const [tab, setTab] = useState<'create' | 'join'>(query.get('join') ? 'join' : 'create');
+  const [view, setView] = useState<View>(query.get('join') ? 'join' : 'home');
   const [code, setCode] = useState((query.get('join') ?? '').toUpperCase().slice(0, 5));
+  const [visibility, setVisibility] = useState<'private' | 'public'>('private');
   const [busy, setBusy] = useState(false);
-  /** the server says Play Now (public matchmaking) is open */
-  const [playNow, setPlayNow] = useState(false);
+  /** the server says public play (Play Now, public rooms) is open */
+  const [publicOn, setPublicOn] = useState(false);
+  const [rooms, setRooms] = useState<PublicRoomInfo[] | null>(null);
   const camOn = face.state === 'on';
   useEffect(() => {
     let live = true;
-    fetch(apiUrl('/api/health'), { cache: 'no-store' }).then((r) => r.json()).then((b) => { if (live) setPlayNow(b?.matchmaking === true); }).catch(() => {});
+    fetch(apiUrl('/api/health'), { cache: 'no-store' }).then((r) => r.json()).then((b) => { if (live) setPublicOn(b?.matchmaking === true); }).catch(() => {});
     return () => { live = false; };
   }, []);
+  // the public room list refreshes every few seconds while it is open
+  useEffect(() => {
+    if (view !== 'browse') return;
+    let live = true;
+    const load = () => fetch(apiUrl('/api/rooms'), { cache: 'no-store' }).then((r) => r.json())
+      .then((b: { rooms?: PublicRoomInfo[] }) => { if (live) setRooms(b.rooms ?? []); }).catch(() => { if (live) setRooms((r) => r ?? []); });
+    void load();
+    const t = setInterval(load, 3000);
+    return () => { live = false; clearInterval(t); };
+  }, [view]);
   const c = colorOf(profile.look.color);
 
   const scene = useMemo<SceneSpec>(() => ({
@@ -82,17 +97,26 @@ export function OnlineSetup() {
   }, [netState, busy, camOn]);
 
   const nameOk = profile.name.trim().length >= 1;
-  const go = () => {
+  /** rooms with strangers start with camera and mic off, even if the preview here was on */
+  const strangersSafe = () => { faceCam.stop(); mic.stop(); };
+  const create = () => {
     if (!nameOk || busy) return;
+    const listed = publicOn && visibility === 'public';
+    if (listed) strangersSafe();
     setBusy(true);
-    net.connect(tab, tab === 'join' ? code : undefined);
+    net.connect('create', undefined, { listed });
+  };
+  const join = (roomCode: string, fromList = false) => {
+    if (!nameOk || busy || roomCode.length !== 5) return;
+    click();
+    if (fromList) strangersSafe();
+    setBusy(true);
+    net.connect('join', roomCode);
   };
   const queue = () => {
     if (!nameOk || busy) return; // a second click while waiting does nothing (the server also keeps one entry per tab)
     click();
-    // strangers' rooms start with camera and mic off, even if the preview here was on
-    faceCam.stop();
-    mic.stop();
+    strangersSafe();
     setBusy(true);
     net.connect('queue');
   };
@@ -105,54 +129,97 @@ export function OnlineSetup() {
     return () => { window.removeEventListener('pagehide', bail); bail(); };
   }, []);
   const waiting = busy && netState.status === 'queued';
+  const back = () => { click(); if (waiting) cancelQueue(); setView('home'); };
 
   return (
     <div className="split">
-      <form className="panel glass side col" onSubmit={(e) => { e.preventDefault(); go(); }}>
-        <div>
-          <h2>Play Online</h2>
-          <p className="muted">Pick a name, check your Guy, and jump into a room.</p>
+      <form className="panel glass side col play-panel" onSubmit={(e) => { e.preventDefault(); if (view === 'join') join(code); else if (view === 'home') create(); }}>
+        <div className="row">
+          {view !== 'home' && <button type="button" className="icon-btn small" aria-label="Back" onClick={back}>←</button>}
+          <h2 className="grow">{view === 'browse' ? 'Public rooms' : view === 'join' ? 'Join a room' : 'Play Online'}</h2>
         </div>
-        <label className="field">Display name
-          <input className="text" id="name" maxLength={14} value={profile.name} placeholder="Your name" autoComplete="nickname"
-            onChange={(e) => profileStore.set({ ...profile, name: e.target.value.slice(0, 14) })} />
-        </label>
-        <div className="cam-row">
-          <ColorDot hex={c.hex} />
-          <div className="grow"><div style={{ fontWeight: 900 }}>Your Guy</div><div className="muted">{c.name} · drag to spin</div></div>
-          <Btn size="small" onClick={() => navigate('/characters?back=online')}>Customise</Btn>
-        </div>
-        <CameraRow />
-        {playNow && (
-          <div className="col" data-testid="play-now">
+
+        {view === 'home' && (
+          <>
+            <div className="name-row">
+              <button type="button" className="me-dot" style={{ background: c.hex }} aria-label="Customise your Guy" onClick={() => navigate('/characters?back=online')} />
+              <input className="text" id="name" maxLength={14} value={profile.name} placeholder="Your name" aria-label="Display name" autoComplete="nickname"
+                onChange={(e) => profileStore.set({ ...profile, name: e.target.value.slice(0, 14) })} />
+              <Btn size="small" onClick={() => navigate('/characters?back=online')}>Style</Btn>
+            </div>
+
+            {publicOn && (
+              <Btn color="mint" size="big" block id="play-now" disabled={busy || !nameOk} onClick={() => { click(); setView('browse'); }}>
+                Play Now<span className="sub">join a public room</span>
+              </Btn>
+            )}
+
+            <div className="or">{publicOn ? 'or make your own' : 'with your friends'}</div>
+            {publicOn && (
+              <div className="tabs vis" role="radiogroup" aria-label="Room type">
+                <button type="button" role="radio" aria-checked={visibility === 'private'} className={visibility === 'private' ? 'on' : ''} id="vis-private" onClick={() => { click(); setVisibility('private'); }}>🔒 Private</button>
+                <button type="button" role="radio" aria-checked={visibility === 'public'} className={visibility === 'public' ? 'on' : ''} id="vis-public" onClick={() => { click(); setVisibility('public'); }}>🌍 Public</button>
+              </div>
+            )}
+            <div className="two-btns">
+              <Btn color="pink" type="submit" id="go" disabled={busy || !nameOk}>{busy ? 'Creating…' : 'Create room'}</Btn>
+              <Btn id="tab-join" onClick={() => { click(); setView('join'); }}>Join with code</Btn>
+            </div>
+            {publicOn && <p className="muted fine center">{visibility === 'public' ? 'Public: anyone can join from Play Now. Camera and mic start off.' : 'Private: only people with your room code can join.'}</p>}
+
+            <div className="mini-row">
+              <span>📷 Live face {camOn ? 'on' : 'off'}</span>
+              <Toggle on={face.state === 'on' || face.state === 'starting'} onChange={(v) => void toggleCamera(v)} label="Live face camera" />
+            </div>
+          </>
+        )}
+
+        {view === 'join' && (
+          <>
+            <div className="name-row">
+              <span className="me-dot" style={{ background: c.hex }} aria-hidden />
+              <input className="text" id="name" maxLength={14} value={profile.name} placeholder="Your name" aria-label="Display name" autoComplete="nickname"
+                onChange={(e) => profileStore.set({ ...profile, name: e.target.value.slice(0, 14) })} />
+            </div>
+            <input className="text code" id="code" value={code} maxLength={5} placeholder="ABCDE" aria-label="Room code" autoCapitalize="characters" autoComplete="off" spellCheck={false} autoFocus={!code}
+              onChange={(e) => setCode(e.target.value.toUpperCase().replace(/[^A-Z]/g, '').slice(0, 5))} />
+            <Btn color="pink" size="big" block type="submit" id="go" disabled={busy || !nameOk || code.length !== 5}>{busy ? 'Joining…' : 'Join room'}</Btn>
+          </>
+        )}
+
+        {view === 'browse' && (
+          <>
             {waiting ? (
               <div className="chip" role="status" data-testid="queue-status" style={{ whiteSpace: 'normal', borderRadius: 14 }}>
-                Finding players… {netState.queue?.waiting ?? 1} of {netState.queue?.size ?? '?'} ready. Your camera and mic stay off.
+                Finding players… {netState.queue?.waiting ?? 1} of {netState.queue?.size ?? '?'} ready.
               </div>
-            ) : (
-              <p className="muted fine">Play Now puts you in a room with other players. Camera and mic stay off until you turn them on.</p>
-            )}
-            {waiting
-              ? <Btn block id="cancel-queue" onClick={cancelQueue}>Cancel</Btn>
-              : <Btn color="mint" size="big" block id="play-now" disabled={busy || !nameOk} onClick={queue}>Play Now</Btn>}
-            <div className="muted center fine">or play with friends</div>
-          </div>
+            ) : null}
+            <div className="room-list" data-testid="room-list">
+              {rooms === null && <div className="muted center">Loading rooms…</div>}
+              {rooms?.length === 0 && <div className="muted center empty-rooms">No public rooms right now.<br />Start one and others can join!</div>}
+              {rooms?.map((r) => (
+                <div className="room-row" key={r.code}>
+                  <ColorDot hex={colorOf(r.color).hex} />
+                  <div className="grow">
+                    <b>{r.host}’s room</b>
+                    <small>{r.players}/{r.max} players · {r.status === 'lobby' ? 'waiting to start' : 'game on, you’ll join the next one'}</small>
+                  </div>
+                  <Btn size="small" color={r.status === 'lobby' ? 'mint' : undefined} disabled={busy || r.players >= r.max} onClick={() => join(r.code, true)}>Join</Btn>
+                </div>
+              ))}
+            </div>
+            <div className="two-btns">
+              {waiting
+                ? <Btn id="cancel-queue" onClick={cancelQueue}>Cancel</Btn>
+                : <Btn color="mint" id="quick-match" disabled={busy || !nameOk} onClick={queue}>Quick match</Btn>}
+              <Btn color="pink" id="create-public" disabled={busy || !nameOk} onClick={() => { click(); setVisibility('public'); setView('home'); }}>Create public room</Btn>
+            </div>
+            <p className="muted fine center">Quick match puts you with the next players who press it.</p>
+          </>
         )}
-        <div className="tabs" role="tablist">
-          <button type="button" role="tab" aria-selected={tab === 'create'} className={tab === 'create' ? 'on' : ''} onClick={() => { click(); setTab('create'); }}>Create room</button>
-          <button type="button" role="tab" aria-selected={tab === 'join'} className={tab === 'join' ? 'on' : ''} id="tab-join" onClick={() => { click(); setTab('join'); }}>Join with code</button>
-        </div>
-        {tab === 'join' && (
-          <label className="field">Room code
-            <input className="text code" id="code" value={code} maxLength={5} placeholder="ABCDE" autoCapitalize="characters" autoComplete="off" spellCheck={false}
-              onChange={(e) => setCode(e.target.value.toUpperCase().replace(/[^A-Z]/g, '').slice(0, 5))} />
-          </label>
-        )}
+
         {busy && netState.status !== 'error' && !waiting && <div className="muted center"><ConnectWait text="" /></div>}
         {netState.status === 'error' && <div className="chip pink" role="alert" style={{ whiteSpace: 'normal', borderRadius: 14 }}>{netState.error}</div>}
-        <Btn color="pink" size="big" block type="submit" id="go" disabled={busy || !nameOk || (tab === 'join' && code.length !== 5)}>
-          {busy ? 'Connecting…' : tab === 'create' ? 'Create room' : 'Join room'}
-        </Btn>
       </form>
     </div>
   );

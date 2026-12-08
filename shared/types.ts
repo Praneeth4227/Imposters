@@ -99,7 +99,7 @@ export interface PublicState {
 }
 
 export type ClientMsg =
-  | { t: 'hello'; action: 'create' | 'join' | 'queue'; code?: string; token: string; profile: string; name: string; look: Look; settings?: Partial<RoomSettings> }
+  | { t: 'hello'; action: 'create' | 'join' | 'queue'; code?: string; token: string; profile: string; name: string; look: Look; settings?: Partial<RoomSettings>; listed?: boolean }
   | { t: 'ready'; v: boolean }
   | { t: 'look'; look: Look }
   | { t: 'cam'; on: boolean }
@@ -150,4 +150,16 @@ export interface LeaderRow {
   imposterRounds: number;
   escapes: number;
   points: number;
+}
+
+/** One open public room, as shown in the Play Now room list (no secrets, no player ids). */
+export interface PublicRoomInfo {
+  code: string;
+  host: string;
+  /** host's colour id, for the little dot */
+  color: string;
+  players: number;
+  max: number;
+  /** 'lobby' = waiting to start (best to join); 'playing' = a game is on (you watch until the next one) */
+  status: 'lobby' | 'playing';
 }

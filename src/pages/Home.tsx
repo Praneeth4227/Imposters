@@ -59,7 +59,6 @@ export function Home() {
 
   return (
     <div className="home">
-      <div className="version" data-testid="version">{__APP_VERSION__}</div>
       <div className="hero">
         <div className="logo-wrap" ref={top}>
           <h1 style={{ lineHeight: 0 }}><Logo /></h1>

@@ -86,17 +86,17 @@ class Net {
   private listeners = new Set<Listener>();
   private retry = 0;
   private retryTimer = 0;
-  private wanted: { action: 'create' | 'join' | 'queue'; code?: string } | null = null;
+  private wanted: { action: 'create' | 'join' | 'queue'; code?: string; listed?: boolean } | null = null;
   private viaQueue = false;
   ice: RTCIceServerLike[] = [];
 
   on(f: Listener) { this.listeners.add(f); return () => this.listeners.delete(f); }
 
-  connect(action: 'create' | 'join' | 'queue', code?: string) {
+  connect(action: 'create' | 'join' | 'queue', code?: string, opts: { listed?: boolean } = {}) {
     this.close(false);
     // a resumed seat (join to the saved code) keeps its Play Now mark through session().pub
     this.viaQueue = action === 'queue';
-    this.wanted = { action, code: code?.toUpperCase() };
+    this.wanted = { action, code: code?.toUpperCase(), listed: action === 'create' && opts.listed ? true : undefined };
     netStore.set({ status: 'connecting', state: null, myId: null, skew: 0 });
     this.open();
   }
@@ -120,7 +120,7 @@ class Net {
     ws.onopen = () => {
       const p = profileStore.get();
       const w = this.wanted!;
-      this.send({ t: 'hello', action: w.action, code: w.code, token: session().token, profile: p.secret, name: p.name, look: p.look });
+      this.send({ t: 'hello', action: w.action, code: w.code, token: session().token, profile: p.secret, name: p.name, look: p.look, ...(w.listed ? { listed: true } : {}) });
     };
     ws.onmessage = (ev) => {
       let m: ServerMsg;
