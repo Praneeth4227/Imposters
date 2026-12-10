@@ -120,7 +120,7 @@ export function createGameServer(config: ServerConfig = loadConfig(), deps: { re
         list.sort((a, b) => (a.status === b.status ? b.players - a.players : a.status === 'lobby' ? -1 : 1));
         return json(res, 200, { enabled: true, rooms: list.slice(0, 50) });
       }
-      if (pathname === '/api/health') return json(res, 200, { ok: true, service: SERVICE, rooms: rooms.size, reportStore: reports.kind ?? 'custom', release: cfg.release || undefined, matchmaking: cfg.matchmaking.enabled });
+      if (pathname === '/api/health') return json(res, 200, { ok: true, service: SERVICE, rooms: rooms.size, reportStore: reports.kind ?? 'custom', release: cfg.release || undefined, matchmaking: cfg.matchmaking.enabled, instantPublic: true });
       if (pathname === '/api/leaderboard') {
         return json(res, 200, cfg.leaderboardEnabled ? { enabled: true, rows: leaderboard.top(50) } : { enabled: false, rows: [] });
       }
@@ -305,6 +305,12 @@ export function createGameServer(config: ServerConfig = loadConfig(), deps: { re
         }
         let target: Room | undefined;
         if (msg.action === 'create') {
+          if (msg.listed && !cfg.matchmaking.enabled) return refuse('mm-off', 'Public rooms are unavailable.');
+          if (msg.listed && msg.autoJoin) {
+            if (!joins.take(ip)) return refuse('limit', 'Too many join attempts. Please try again later.');
+            const open = [...rooms.values()].find(r => r.listed && r.phase === 'lobby' && r.members.length < MAX_ONLINE_PLAYERS && r.members.some(m => m.connected));
+            if (open) { seat(open); return; }
+          }
           if (!creates.take(ip)) return refuse('limit', 'Too many new rooms from your network. Please wait a few minutes.');
           if (rooms.size >= L.maxRooms) return refuse('busy', 'The game is very busy right now. Please try again in a few minutes.');
           const r = makeRoom();
