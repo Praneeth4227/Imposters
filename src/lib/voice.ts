@@ -106,10 +106,16 @@ class Mic {
     this.applyGate();
   }
 
+  private cluePaused = false;
+  pauseClue(paused: boolean) {
+    this.cluePaused = paused;
+    this.applyGate();
+  }
+
   /** the sent voice is live only when the player hasn't muted AND it isn't someone else's turn */
   applyGate() {
     const t = this.track();
-    if (t) t.enabled = !micStore.get().muted && voiceGate.get().send;
+    if (t) t.enabled = !this.cluePaused && !micStore.get().muted && voiceGate.get().send;
   }
 
   /** loudness right now, 0..1 */
@@ -121,45 +127,52 @@ class Mic {
     return Math.min(1, Math.sqrt(sum / this.buf.length) * 4);
   }
 
-  /**
-   * Listen until one phrase has been heard. Keeps listening through silences.
-   * Returns a function that stops listening.
-   */
+  // Some browsers emit interim words without a final result.
   listen(cb: { onInterim?: (text: string) => void; onFinal: (text: string) => void; onError?: (code: string) => void }): () => void {
     const Ctor = RecCtor();
     if (!Ctor) { cb.onError?.('unsupported'); return () => {}; }
-    let wanted = true;
-    let rec: Rec | null = null;
-    let fails = 0;
-    const begin = () => {
-      if (!wanted) return;
-      const r = new Ctor();
-      rec = r;
-      r.lang = navigator.language || 'en-US';
-      r.continuous = false;
-      r.interimResults = true;
-      r.maxAlternatives = 1;
-      r.onresult = (e) => {
-        let interim = '';
-        for (let i = e.resultIndex; i < e.results.length; i++) {
-          const res = e.results[i];
-          const text = res[0]?.transcript?.trim() ?? '';
-          if (res.isFinal && text) { wanted = false; cb.onFinal(text); return; }
-          interim += text;
-        }
-        if (interim) cb.onInterim?.(interim);
-      };
-      r.onerror = (e) => {
-        if (e.error === 'no-speech' || e.error === 'aborted') return; // just silence; onend restarts
-        fails++;
-        if (e.error === 'not-allowed' || e.error === 'service-not-allowed' || fails > 3) { wanted = false; cb.onError?.(e.error); }
-      };
-      r.onend = () => { if (wanted) setTimeout(begin, 250); };
-      try { r.start(); } catch { wanted = false; cb.onError?.('start'); }
+    const rec = new Ctor();
+    let active = true;
+    let draft = '';
+    let settle: number | undefined;
+    let timeout: number | undefined;
+    const stop = () => {
+      if (!active) return;
+      active = false;
+      clearTimeout(settle);
+      clearTimeout(timeout);
+      this.listening.delete(stop);
+      try { rec.abort(); } catch { /* already stopped */ }
     };
-    begin();
-    const stop = () => { wanted = false; this.listening.delete(stop); try { rec?.abort(); } catch { /* already stopped */ } };
+    const finish = (error = 'no-speech') => {
+      if (!active) return;
+      stop();
+      if (oneWord(draft)) cb.onFinal(draft);
+      else cb.onError?.(error);
+    };
+    rec.lang = navigator.language || 'en-US';
+    rec.continuous = false;
+    rec.interimResults = true;
+    rec.maxAlternatives = 1;
+    rec.onresult = (event) => {
+      if (!active) return;
+      for (let i = event.resultIndex; i < event.results.length; i++) {
+        const result = event.results[i];
+        const text = result[0]?.transcript?.trim();
+        if (text && text !== draft) {
+          draft = text;
+          clearTimeout(settle);
+          cb.onInterim?.(draft);
+          settle = window.setTimeout(finish, FILLER.has(draft.toLowerCase()) ? 1400 : 650);
+        }
+        if (result.isFinal && draft) { finish(); return; }
+      }
+    };
+    rec.onerror = e => finish(e.error);
+    rec.onend = () => finish();
     this.listening.add(stop);
+    timeout = window.setTimeout(finish, 8000);
+    try { rec.start(); } catch { finish('start'); }
     return stop;
   }
 }

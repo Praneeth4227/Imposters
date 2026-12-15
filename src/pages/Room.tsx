@@ -528,7 +528,7 @@ function Recap({ s, name }: { s: PublicState; name: (id: string) => string }) {
 
 function CluePanel({ s, name, isHost }: { s: PublicState; name: (id: string) => string; isHost: boolean }) {
   const m = useStore(micStore);
-  const gate = useStore(voiceGate);
+
   const ns = useStore(netStore);
   const [text, setText] = useState('');
   const [heard, setHeard] = useState('');
@@ -542,24 +542,32 @@ function CluePanel({ s, name, isHost }: { s: PublicState; name: (id: string) => 
   const send = (w: string) => { const v = w.trim(); if (v) { click(); net.send({ t: 'clue', text: v }); } };
   const listen = () => {
     stop.current?.();
-    setHeard(''); setPending(null); setListening(true);
+    setTyping(false); setHeard(''); setPending(null); setListening(true);
     stop.current = mic.listen({
       onInterim: setHeard,
       onFinal: (t) => { const w = oneWord(t); setHeard(''); setListening(false); setPending(w || null); },
-      onError: () => { setListening(false); setTyping(true); toast("Couldn't hear you — type your word instead.", 'error'); },
+      onError: () => { setListening(false); setHeard(''); setTyping(true); },
     });
   };
   useEffect(() => {
     if (!mine) return;
+    mic.pauseClue(!listening);
+    return () => mic.pauseClue(false);
+  }, [mine, listening]);
+  useEffect(() => {
+    if (mine && listening && m.muted) { stop.current?.(); setListening(false); setTyping(true); }
+  }, [mine, listening, m.muted]);
+  useEffect(() => {
+    if (!mine) return;
     setText(''); setHeard(''); setPending(null);
     const ms = micStore.get();
-    if (speechSupported() && ms.state === 'on' && !ms.muted) listen();
+    if (speechSupported() && ms.state === 'on' && !ms.muted && !typing) listen();
     return () => { stop.current?.(); stop.current = null; setListening(false); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mine, s.clueRound, s.game]);
   // a word that was heard but not confirmed yet is sent just before time runs out, instead of being lost
   const latest = useRef<string | null>(null);
-  latest.current = pending ?? (text.trim() || null);
+  latest.current = pending ?? (typing && text.trim() || null);
   useEffect(() => {
     if (!mine || !s.deadline) return;
     const ms = s.deadline - (Date.now() + ns.skew) - 1500;
@@ -568,50 +576,54 @@ function CluePanel({ s, name, isHost }: { s: PublicState; name: (id: string) => 
   }, [mine, s.deadline, ns.skew]);
   return (
     <>
-      <div className="order" aria-label="Turn order">
-        {s.turnOrder.map((id, i) => <span key={id} className={`chip${i === s.turnIndex ? ' cur' : i < s.turnIndex ? ' done' : ''}`}>{i + 1}. {name(id)}</span>)}
-      </div>
       {mine ? (
         pending !== null ? (
           <form className="confirm" data-testid="confirm" onSubmit={(e) => { e.preventDefault(); send(pending); }}>
-            <small>Is this your word? Fix it if the mic got it wrong.</small>
+
             <div className="clue-form">
-              <input className="text big-word" id="confirm-word" maxLength={24} value={pending} autoComplete="off" autoCapitalize="off" enterKeyHint="send" onChange={(e) => setPending(e.target.value.replace(/\s+/g, ''))} />
-              <Btn color="pink" type="submit" id="ok-word" disabled={!pending.trim()}>OK</Btn>
+              <input className="text big-word" id="confirm-word" aria-label="Edit spoken clue" maxLength={24} value={pending} autoComplete="off" autoCapitalize="off" enterKeyHint="send" onChange={(e) => setPending(e.target.value.replace(/\s+/g, ''))} />
+              <Btn color="pink" type="submit" id="ok-word" disabled={!pending.trim()}>Send</Btn>
             </div>
-            {speechSupported() && <Btn size="small" onClick={() => { click(); listen(); }}>Say it again</Btn>}
+            {speechSupported() && <Btn size="small" onClick={() => { click(); listen(); }}>Retry</Btn>}
           </form>
         ) : (
           <>
             {speechSupported() && (
               <div className="speak">
-                <button className={`speak-btn${listening ? ' live' : ''}`} id="speak" aria-label={listening ? 'Listening' : 'Tap to speak'} onClick={() => { click(); if (listening) { stop.current?.(); setListening(false); } else { listen(); if (m.state !== 'on') void mic.start(); } }}>
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round"><rect x="9" y="3" width="6" height="11" rx="3" fill="currentColor" /><path d="M5.5 11a6.5 6.5 0 0013 0M12 17.5V21" /></svg>
+                <button className={`speak-btn${listening ? ' live' : ''}`} id="speak" aria-label={listening ? 'Stop listening' : 'Tap to speak'} onClick={() => { click(); if (listening) {
+                    stop.current?.(); setListening(false); setPending(oneWord(heard) || null); setHeard('');
+                  } else if (m.muted) { toast('Unmute to speak', 'error'); } else { listen(); if (m.state !== 'on' && m.state !== 'starting') void mic.start(); } }}>
+                  {listening ? <span className="stop-clue" /> : <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round"><rect x="9" y="3" width="6" height="11" rx="3" fill="currentColor" /><path d="M5.5 11a6.5 6.5 0 0013 0M12 17.5V21" /></svg>}
                 </button>
                 <div className="grow">
-                  <div className="heard" data-testid="heard">{heard || (listening ? 'Listening… say ONE word' : 'Tap the mic and say ONE word')}</div>
+                  <div className="heard" data-testid="heard">{listening ? (heard || 'Listening…') : typing ? 'Try voice' : 'Say one word'}</div>
                   {listening && m.state === 'on' && <Meter />}
                 </div>
-                {!typing && <Btn size="small" onClick={() => setTyping(true)}>Type</Btn>}
+                {!typing && <Btn size="small" onClick={() => { stop.current?.(); setListening(false); setTyping(true); setHeard(''); }}>Type</Btn>}
               </div>
             )}
             {typing && (
               <form className="clue-form" onSubmit={(e) => { e.preventDefault(); send(text); }}>
-                <input className="text" id="clue" maxLength={24} value={text} placeholder="Type ONE word…" autoComplete="off" autoCapitalize="off" enterKeyHint="send" onChange={(e) => setText(e.target.value.replace(/\s+/g, ''))} />
+                <input className="text" id="clue" maxLength={24} value={text} autoFocus placeholder="One word…" autoComplete="off" autoCapitalize="off" enterKeyHint="send" onChange={(e) => setText(e.target.value.replace(/\s+/g, ''))} />
                 <Btn color="pink" type="submit" id="send-clue" disabled={!text.trim()}>Send</Btn>
               </form>
             )}
-            <p className="muted">🔇 Everyone else's mic is off while you speak, so only your voice is heard.</p>
-            {speechSupported() && !typing && <p className="muted fine" data-testid="speech-disclosure">Speech-to-text is done by your browser; some browsers (like Chrome) send the audio to their speech service. You can always type instead.</p>}
+            {speechSupported() && !typing && <small className="muted fine" data-testid="speech-disclosure">Your browser may send audio to its speech service.</small>}
           </>
         )
       ) : (
         <div className="row">
-          <span className="muted grow">{s.you.role === 'spectator' ? "You're watching this game." : `Listen — ${name(turnId)} is saying a word.${!gate.send && micStore.get().state === 'on' ? ' Your mic is paused until it is your turn.' : ''} Tap any Guy to see their words.`}</span>
+          <span className="muted grow">{s.you.role === 'spectator' ? "You're watching this game." : `${name(turnId)} is giving a clue…`}</span>
           {isHost && <Btn size="small" onClick={() => net.send({ t: 'skip' })}>Skip turn</Btn>}
         </div>
       )}
-      {s.clues.length > 0 && <Recap s={s} name={name} />}
+      <details className="past-clues">
+        <summary>Turns &amp; clues</summary>
+        <div className="order" aria-label="Turn order">
+          {s.turnOrder.map((id, i) => <span key={id} className={`chip${i === s.turnIndex ? ' cur' : i < s.turnIndex ? ' done' : ''}`}>{i + 1}. {name(id)}</span>)}
+        </div>
+        {s.clues.length > 0 && <Recap s={s} name={name} />}
+      </details>
     </>
   );
 }
@@ -762,7 +774,7 @@ function Peek({ s }: { s: PublicState }) {
   const off = () => setShow(false);
   return (
     <button className="btn small peek" style={{ alignSelf: 'flex-start' }} onPointerDown={(e) => { e.preventDefault(); setShow(true); }} onPointerUp={off} onPointerLeave={off} onPointerCancel={off} onContextMenu={(e) => e.preventDefault()}>
-      {show ? (s.you.role === 'imposter' ? `You're the IMPOSTER${s.category ? ` · ${s.category}` : ''}${s.you.hint ? ` · hint: ${s.you.hint}` : ''}` : `Word: ${s.you.word}`) : 'Hold to peek at your role'}
+      {show ? (s.you.role === 'imposter' ? `You're the IMPOSTER${s.category ? ` · ${s.category}` : ''}${s.you.hint ? ` · hint: ${s.you.hint}` : ''}` : `Word: ${s.you.word}`) : 'Hold for role'}
     </button>
   );
 }

@@ -648,3 +648,10 @@ body:has(.verdict) .tag .bubble { background:#ffdc45; font-size:clamp(13px,1.5vw
   .room-picker #public-create { font-size: 16px; padding-inline: 6px; }
   .room-empty { padding: 10px 4px; }
 }
+
+.stop-clue { background: white; width: 38%; aspect-ratio: 1; border-radius: 4px; }
+.past-clues summary { cursor: pointer; color: var(--ink-soft); font-weight: 900; font-size: 14px; }
+.past-clues[open] summary { margin-bottom: 6px; }
+[data-phase="clues"] .confirm { flex-direction: row; align-items: center; gap: 12px; }
+[data-phase="clues"] .clue-form, [data-phase="clues"] .clue-form input { min-width: 0; flex: 1; }
+[data-phase="clues"] .clue-form .btn { padding-inline: 12px; font-size: 16px; }

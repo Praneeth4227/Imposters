@@ -22,7 +22,7 @@ async function enter(name, code) {
           // in a game the stand-in "hears" <name><round>, e.g. "um ava2"; in the mic check it hears window.__say
           const round = /Round (\d)/.exec(document.querySelector('[data-testid=phase] small')?.textContent ?? '')?.[1];
           const transcript = round ? `um ${me.toLowerCase()}${round}` : window.__say;
-          this.onresult?.({ resultIndex: 0, results: [Object.assign([{ transcript }], { isFinal: true })] });
+          this.onresult?.({ resultIndex: 0, results: [Object.assign([{ transcript }], { isFinal: !round || round === '2' })] });
         }, 500);
       }
       stop() { clearTimeout(this.t); } abort() { clearTimeout(this.t); }
@@ -131,7 +131,7 @@ async function playGame(expectFirst) {
       if (games === 1 && round === 2) {
         // turn-taking: only the speaker's microphone is live; Ava (mic on) is silent on others' turns
         const live = await A.evaluate(() => window.__rtc().some((x) => x.voiceLive));
-        assert.equal(live, p === A, `Ava's voice should be ${p === A ? 'live' : 'paused'} during ${who}'s turn`);
+        assert.equal(live, false, 'Voice pauses while reviewing the clue');
       }
       await p.click('#ok-word');
       const other = all.find((x) => x !== p);
