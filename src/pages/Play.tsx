@@ -1,9 +1,10 @@
+import type { PublicRoomInfo } from '../../shared/types';
 import { useEffect, useMemo, useState } from 'react';
 import { colorOf } from '../../shared/cosmetics';
 import { Btn, ColorDot, ConnectWait, Icon, Toggle, click, toggleCamera } from '../components/ui';
 import { faceCam, faceStore } from '../lib/face';
 import { mic } from '../lib/voice';
-import { apiUrl, net, netStore, savedRoomCode } from '../lib/net';
+import { apiUrl, net, netStore, savedRoomCode, serverStore, wakeServer } from '../lib/net';
 import { navigate, useRoute } from '../lib/router';
 import { useScene } from '../lib/stage';
 import { profileStore, settingsStore, useStore } from '../lib/store';
@@ -48,23 +49,49 @@ export function PlayMenu() {
 }
 
 
+function RoomGuy({ color }: { color: string }) {
+  return <span aria-hidden="true" className="room-guy" style={{ backgroundColor: color }}><i /></span>;
+}
+
 export function OnlineSetup() {
   const { query } = useRoute();
   const profile = useStore(profileStore);
   const face = useStore(faceStore);
   const netState = useStore(netStore);
-  const [tab, setTab] = useState<'home' | 'create' | 'join'>(query.get('join') ? 'join' : 'home');
+  const [tab, setTab] = useState<'home' | 'create' | 'join' | 'public'>(query.get('join') ? 'join' : 'home');
   const [code, setCode] = useState((query.get('join') ?? '').toUpperCase().slice(0, 5));
   const [busy, setBusy] = useState(false);
   /** the server says Play Now (public matchmaking) is open */
-  const [playNow, setPlayNow] = useState(false);
-  const [instantPublic, setInstantPublic] = useState(false);
+  const playNow = useStore(serverStore).matchmaking;
+  const [rooms, setRooms] = useState<PublicRoomInfo[] | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [refresh, setRefresh] = useState(0);
   const camOn = face.state === 'on';
+  useEffect(() => { void wakeServer(); }, []);
   useEffect(() => {
-    let live = true;
-    fetch(apiUrl('/api/health'), { cache: 'no-store' }).then((r) => r.json()).then((b) => { if (live) { setPlayNow(b?.matchmaking === true); setInstantPublic(b?.instantPublic === true); } }).catch(() => {});
-    return () => { live = false; };
-  }, []);
+    if (tab !== 'public' || busy) return;
+    const controller = new AbortController();
+    let timer: number;
+    async function load() {
+      try {
+        const response = await fetch(apiUrl('/api/rooms'), {
+          cache: 'no-store', signal: AbortSignal.any([controller.signal, AbortSignal.timeout(8000)]),
+        });
+        if (!response.ok) throw Error();
+        const data = await response.json();
+        if (!data.enabled || !Array.isArray(data.rooms)) throw Error();
+        if (!controller.signal.aborted) {
+          setRooms(data.rooms.filter((r: PublicRoomInfo) => r.status === 'lobby' && r.players < r.max));
+          setFailed(false);
+        }
+      } catch {
+        if (!controller.signal.aborted) setFailed(true);
+      }
+      if (!controller.signal.aborted) timer = window.setTimeout(load, 5000);
+    }
+    void load();
+    return () => { controller.abort(); clearTimeout(timer); };
+  }, [tab, busy, refresh]);
   const c = colorOf(profile.look.color);
 
   const scene = useMemo<SceneSpec>(() => ({
@@ -90,41 +117,55 @@ export function OnlineSetup() {
     setBusy(true);
     net.connect(action, roomCode, { listed, autoJoin });
   };
-  const quickPlay = async () => {
-    if (!nameOk || busy) return;
-    if (instantPublic) { enter('create', true, undefined, true); return; }
-    // Older deployed servers expose their public lobby list instead of atomic seating.
-    faceCam.stop(); mic.stop(); setBusy(true);
-    try {
-      const response = await fetch(apiUrl('/api/rooms'), { cache: 'no-store' });
-      const list = response.ok ? (await response.json()).rooms : [];
-      const open = list?.find((room: {status: string; players: number; max: number}) => room.status === 'lobby' && room.players < room.max);
-      net.connect(open ? 'join' : 'create', open?.code, { listed: true, autoJoin: true });
-    } catch { net.connect('create', undefined, { listed: true, autoJoin: true }); }
-  };
-
   return (
     <div className="split">
-      <form className="panel glass side col" onSubmit={e => {
+      <form className={tab === 'public' ? 'panel side col room-picker' : 'panel glass side col'} onSubmit={e => {
         e.preventDefault();
         if (tab === 'join' && code.length === 5) enter('join', false, code);
       }}>
-        <div className="row">
+        <div className="row picker-title">
           {tab !== 'home' && <button type="button" className="icon-btn small" aria-label="Back" disabled={busy} onClick={() => setTab('home')}>←</button>}
-          <h2>{tab === 'home' ? 'Play Online' : tab === 'create' ? 'Create room' : 'Join with code'}</h2>
+          <h2>{tab === 'home' ? 'Play Online' : tab === 'public' ? 'Public rooms' : tab === 'create' ? 'Create room' : 'Join with code'}</h2>
+          {tab === 'public' && <button type="button" className="icon-btn small reload-rooms" aria-label="Refresh rooms" disabled={busy} onClick={() => setRefresh(n => n + 1)}>
+            <svg key={refresh} width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"><path d="M20 10a8 8 0 1 0-1 7M20 4v6h-6" /></svg>
+          </button>}
         </div>
-        <div className="row">
+        {tab !== 'public' && <div className="row">
           <ColorDot hex={c.hex} />
           <input id="name" className="text grow" aria-label="Display name" maxLength={14} value={profile.name} placeholder="Your name" autoComplete="nickname" onChange={e => profileStore.set({ ...profile, name: e.target.value.slice(0, 14) })} />
           {tab === 'home' && <Btn size="small" onClick={() => navigate('/characters?back=online')}>Style</Btn>}
-        </div>
+        </div>}
         {tab === 'home' && <>
-          {playNow && <Btn color="mint" size="big" block id="play-now" disabled={busy || !nameOk} onClick={quickPlay}>Play Now</Btn>}
+          {playNow && <Btn color="mint" size="big" block id="play-now" disabled={busy || !nameOk} onClick={() => { setRooms(null); setFailed(false); setTab('public'); }}>Play Now</Btn>}
           <div className="online-actions">
             <Btn color="pink" id="go" disabled={busy || !nameOk} onClick={() => setTab('create')}>Create room</Btn>
             <Btn id="tab-join" disabled={busy} onClick={() => setTab('join')}>Join with code</Btn>
           </div>
-          <div className="mini-row"><span>Live face</span><Toggle on={camOn || face.state === 'starting'} onChange={(v) => void toggleCamera(v)} label="Live face camera" /></div>
+          <div className="mini-row"><span aria-live="polite">{face.loading ? 'Loading face tracking…' : camOn && face.mode === 'basic' ? 'Basic camera' : camOn && !face.tracking ? 'Centre your face' : 'Live face'}</span><Toggle on={camOn || face.state === 'starting'} onChange={(v) => void toggleCamera(v)} label="Live face camera" /></div>
+        </>}
+        {tab === 'public' && <>
+          <div className="picker-info">
+            <span aria-live="polite">{failed ? 'Offline' : rooms === null ? 'Searching…' : rooms.length === 1 ? '1 open room' : rooms.length + ' open rooms'}</span>
+            <button type="button" disabled={busy} onClick={() => setTab('home')} aria-label="Edit display name"><ColorDot hex={c.hex} />{profile.name} ✎</button>
+          </div>
+          <div className="room-list">
+            {failed || !rooms?.length ? <div className="room-empty">
+              <div className="room-party" aria-hidden="true"><RoomGuy color="#36daba" /><RoomGuy color="#ff529f" /><RoomGuy color="#ffd23f" /></div>
+              <strong>{failed ? 'Couldn’t load rooms' : rooms ? 'Be the first to play!' : 'Finding players…'}</strong>
+              <span>{failed ? 'Check your connection and tap refresh.' : rooms ? 'Start a room so others can join.' : 'Checking for open rooms.'}</span>
+            </div> : rooms.map(room => (
+              <div className="room-ticket" key={room.code}>
+                <RoomGuy color={colorOf(room.color).hex} />
+                <div className="room-host">
+                  <strong>{room.host}’s room</strong>
+                  <span>{room.players}/{room.max} players</span>
+                  <div className="seat-meter" aria-hidden="true"><i style={{width: 100 * room.players / room.max + '%'}} /></div>
+                </div>
+                <Btn size="small" color="yellow" id={'join-' + room.code} disabled={busy || !nameOk} onClick={() => enter('join', true, room.code)}>Join →</Btn>
+              </div>
+            ))}
+          </div>
+          <Btn color="mint" block id="public-create" disabled={busy || !nameOk} onClick={() => enter('create', true)}>＋ Create public room</Btn>
         </>}
         {tab === 'create' && <div className="online-actions">
           <Btn id="vis-private" disabled={busy || !nameOk} onClick={() => enter('create')}>Private</Btn>

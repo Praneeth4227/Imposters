@@ -280,7 +280,7 @@ export class World {
     for (const side of [-1, 1]) {
       for (let i = 0; i < 7; i++) {
         const sz = 0.9 + 0.47 * Math.cos(i * 2.4);
-        m(this.arches, puff, cloudMat, [side * (3.1 + i * 0.95), 0.78 + i * .12, -4.9], [0,0,0], [1.32,sz,0.74], false);
+        m(this.arches, puff, cloudMat, [side * (3.1 + i * 0.95), 1.48 + i * .12, -7.65], [0,0,0], [1.32,sz,0.74], false);
       }
       for (const [x, y, size] of [[2.55, 3.05, 0.32], [1.65, 3.72, 0.16], [5.9, 4.3, 0.39]]) {
         const gem = m(this.arches, candy, gold, [side*x, y, -3.85], [0,0,0], size, false);

@@ -15,7 +15,7 @@ const wsUrl = () => (SERVER_URL ? SERVER_URL.replace(/^http/, 'ws') : `${locatio
  * which can take up to a minute. We start waking it the moment the app opens, so by the time
  * players have typed their name it is usually ready.
  */
-export const serverStore = createStore<{ state: 'unknown' | 'waking' | 'ready'; since: number }>({ state: 'unknown', since: Date.now() });
+export const serverStore = createStore<{ state: 'unknown' | 'waking' | 'ready'; since: number; matchmaking?: boolean }>({ state: 'unknown', since: Date.now() });
 let warming: Promise<boolean> | null = null;
 
 /**
@@ -23,12 +23,15 @@ let warming: Promise<boolean> | null = null;
  * A 200 HTML page (e.g. the static site answering on the wrong address, or a host's
  * "waking up" page) does NOT count as a ready game server.
  */
-export async function isGameServer(r: Response): Promise<boolean> {
+async function readHealth(r: Response) {
   if (!r.ok || !/application\/json/i.test(r.headers.get('content-type') ?? '')) return false;
   try {
-    const body = (await r.json()) as { ok?: unknown; service?: unknown };
-    return body.ok === true && body.service === 'imposter-guys';
+    const body = (await r.json()) as { ok?: unknown; service?: unknown; matchmaking?: boolean };
+    return body.ok === true && body.service === 'imposter-guys' && body;
   } catch { return false; }
+}
+export async function isGameServer(r: Response): Promise<boolean> {
+  return !!(await readHealth(r));
 }
 export function wakeServer(): Promise<boolean> {
   if (serverStore.get().state === 'ready') return Promise.resolve(true);
@@ -42,7 +45,11 @@ export function wakeServer(): Promise<boolean> {
           const kill = setTimeout(() => ctl.abort(), 20_000);
           const r = await fetch(apiUrl('/api/health'), { cache: 'no-store', signal: ctl.signal });
           clearTimeout(kill);
-          if (await isGameServer(r)) { serverStore.set({ state: 'ready', since: t0 }); return true; }
+          const health = await readHealth(r);
+          if (health) {
+            serverStore.set({ state: 'ready', since: t0, matchmaking: health.matchmaking === true });
+            return true;
+          }
         } catch { /* still asleep, or offline */ }
         await new Promise((res) => setTimeout(res, 2000));
       }
@@ -157,7 +164,7 @@ class Net {
     switch (m.t) {
       case 'welcome':
         this.retry = 0;
-        serverStore.set({ state: 'ready', since: Date.now() });
+        serverStore.set({ ...serverStore.get(), state: 'ready', since: Date.now() });
         this.ice = m.ice;
         this.wanted = { action: 'join', code: m.code }; // from now on we only ever re-join this room
         saveSession({ token: session().token, code: m.code, pub: this.viaQueue || (session().code === m.code && session().pub === true) });

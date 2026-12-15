@@ -18,6 +18,11 @@ export function Home() {
   const profile = useStore(profileStore);
   const face = useStore(faceStore);
   const camOn = face.state === 'on';
+  const faceLabel = face.state === 'starting' ? 'Starting camera…'
+    : !camOn ? 'Put MY face on a Guy'
+    : face.loading ? 'Loading face tracking…'
+    : face.mode === 'basic' ? 'Basic camera · Centre your face'
+    : face.tracking ? 'Your face is live!' : 'Centre your face in view';
 
   // Phones: fit the 3D crew into the free space between the title and the buttons,
   // whatever the screen (or in-app browser) height is.
@@ -77,9 +82,9 @@ export function Home() {
       </div>
       <div />
       <div className="face-demo pe">
-        <Btn color={camOn ? 'mint' : 'purple'} id="try-face" onClick={() => void toggleCamera(!camOn)} disabled={face.state === 'starting'}>
+        <Btn color={camOn ? 'mint' : 'purple'} id="try-face" onClick={() => void toggleCamera(!camOn && face.state !== 'starting')} aria-pressed={camOn || face.state === 'starting'}>
           {camOn ? Icon.cam : Icon.camOff}
-          <span>{camOn ? 'Your face is live!' : face.state === 'starting' ? 'Starting camera…' : 'Put MY face on a Guy'}</span>
+          <span aria-live="polite">{faceLabel}</span>
         </Btn>
       </div>
     </div>

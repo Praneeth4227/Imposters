@@ -134,7 +134,7 @@ const CAM_TEXT: Record<string, string> = {
 export async function toggleCamera(wantOn: boolean) {
   if (!wantOn) { faceCam.stop(); return; }
   const ok = await faceCam.start();
-  if (!ok) toast(faceStore.get().message ?? 'Camera unavailable', 'error');
+  if (!ok && faceStore.get().state !== 'off') toast(faceStore.get().message ?? 'Camera unavailable', 'error');
 }
 
 /** The camera on/off control with honest status text. */
@@ -142,7 +142,7 @@ export function CameraRow({ compact }: { compact?: boolean }) {
   const f = useStore(faceStore);
   const on = f.state === 'on' || f.state === 'starting';
   const text = f.state === 'on'
-    ? f.tracking ? (f.mode === 'track' ? 'Live! Your real face is on your Guy.' : 'Live (basic mode: centre your face in the picture).') : 'Camera on — looking for your face…'
+    ? f.loading ? 'Loading face tracking…' : f.tracking ? (f.mode === 'track' ? 'Live! Your real face is on your Guy.' : 'Live (basic mode: centre your face in the picture).') : 'Camera on — looking for your face…'
     : CAM_TEXT[f.state];
   return (
     <div className="cam-row">

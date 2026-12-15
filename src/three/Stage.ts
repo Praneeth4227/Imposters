@@ -122,7 +122,9 @@ export class Stage {
     const sun = (this.sun = new THREE.DirectionalLight('#fff1dc', 3.1));
     sun.position.set(7, 9, 5);
     sun.castShadow = true;
-    sun.shadow.mapSize.set(2048, 2048);
+    const mobileAuto = settingsStore.get().quality === 'auto' && matchMedia('(pointer: coarse)').matches;
+    const shadowSize = mobileAuto ? 1024 : 2048;
+    sun.shadow.mapSize.set(shadowSize, shadowSize);
     sun.shadow.camera.left = -9;
     sun.shadow.camera.right = 9;
     sun.shadow.camera.top = 9;

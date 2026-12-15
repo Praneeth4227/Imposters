@@ -21,6 +21,7 @@ export interface FaceState {
   mode: 'track' | 'basic';
   /** a face is currently detected */
   tracking: boolean;
+  loading?: boolean;
   message?: string;
 }
 export const faceStore = createStore<FaceState>({ state: 'off', mode: 'track', tracking: false });
@@ -91,11 +92,23 @@ class FaceCam {
       return false;
     }
     this.video.srcObject = this.camStream;
-    try { await this.video.play(); } catch { /* will play on next gesture */ }
+    let timer: number | undefined;
+    try {
+      await Promise.race([
+        this.video.play(),
+        new Promise<never>((_, reject) => { timer = window.setTimeout(() => reject(Error('Camera timeout')), 10000); }),
+      ]);
+    } catch {
+      if (gen === this.gen) {
+        this.stop();
+        faceStore.set({ state: 'error', mode: 'track', tracking: false, message: 'Camera video did not start. Close other camera apps and try again.' });
+      }
+      return false;
+    } finally { clearTimeout(timer); }
     if (gen !== this.gen || !this.camStream) return false; // stopped while the video was starting
     this.camStream.getVideoTracks()[0]?.addEventListener('ended', () => this.stop());
-    faceStore.set({ state: 'on', mode: 'track', tracking: false });
-    this.loading ??= this.loadModel();
+    faceStore.set({ state: 'on', mode: 'track', tracking: false, loading: !this.landmarker });
+    if (!this.landmarker) this.loading ??= this.loadModel().finally(() => { this.loading = null; });
     this.sm = null;
     this.lastSeen = 0;
     cancelAnimationFrame(this.raf);
@@ -119,26 +132,45 @@ class FaceCam {
     return this.outStream;
   }
 
+  private async createTracker() {
+    const [{ FaceLandmarker, FilesetResolver }, model] = await Promise.all([
+      import('@mediapipe/tasks-vision'),
+      fetch('/mediapipe/face_landmarker.task', { signal: AbortSignal.timeout(20000) }).then(async response => {
+        if (!response.ok) throw Error('Face model unavailable');
+        return new Uint8Array(await response.arrayBuffer());
+      }),
+    ]);
+    const files = await FilesetResolver.forVisionTasks('/mediapipe/wasm');
+    // Leave the GPU available for the game and avoid a second WebGL context.
+    return FaceLandmarker.createFromOptions(files, {
+      baseOptions: { modelAssetBuffer: model, delegate: 'CPU' },
+      runningMode: 'VIDEO', numFaces: 1,
+    });
+  }
+
   private async loadModel() {
+    const tracker = this.createTracker();
+    let timer: number | undefined;
     try {
-      const { FaceLandmarker, FilesetResolver } = await import('@mediapipe/tasks-vision');
-      const files = await FilesetResolver.forVisionTasks('/mediapipe/wasm');
-      const make = (delegate: 'GPU' | 'CPU') => FaceLandmarker.createFromOptions(files, {
-        baseOptions: { modelAssetPath: '/mediapipe/face_landmarker.task', delegate },
-        runningMode: 'VIDEO', numFaces: 1,
-      });
-      try { this.landmarker = await make('GPU'); } catch { this.landmarker = await make('CPU'); }
+      this.landmarker = await Promise.race([
+        tracker,
+        new Promise<never>((_, reject) => { timer = window.setTimeout(() => reject(Error('Tracking timeout')), 30000); }),
+      ]);
     } catch (e) {
-      console.warn('Face tracking model unavailable, using basic oval crop', e);
+      // A delayed WASM startup can finish after the timeout. Release that unused instance.
+      void tracker.then(instance => instance.close()).catch(() => {});
+      console.warn('Face tracking unavailable', e);
       this.landmarker = null;
-      if (this.on) faceStore.set({ ...faceStore.get(), mode: 'basic' });
+    } finally {
+      clearTimeout(timer);
+      if (this.on) faceStore.set({ ...faceStore.get(), loading: false, mode: this.landmarker ? 'track' : 'basic' });
     }
   }
 
   private loop = () => {
     this.raf = requestAnimationFrame(this.loop);
     const now = performance.now();
-    if (now - this.lastRun < 40) return; // ~24 fps is plenty for a face
+    if (now - this.lastRun < 60) return; // match the 15 fps outgoing camera stream
     const v = this.video;
     if (!this.camStream || v.readyState < 2 || !v.videoWidth) return;
     this.lastRun = now;
@@ -159,6 +191,10 @@ class FaceCam {
         }
       } catch (e) {
         console.warn('face detect failed', e);
+        this.landmarker.close();
+        this.landmarker = null;
+        this.sm = null;
+        faceStore.set({ ...faceStore.get(), tracking: false, mode: 'basic' });
       }
     } else if (basic) {
       // no model: a fixed oval in the middle of the picture

@@ -64,10 +64,13 @@ test('public rooms are listed and joinable; private rooms are never listed', asy
   assert.equal((await list(port)).rooms[0].players, 2);
 });
 
-test('with public play off, nothing is listed and "public" creates a private room', async () => {
+test('with public play off, public creation is rejected and private creation still works', async () => {
   const port = await server({});
   const r = await client(port, 'Quiet').hello('create', { listed: true });
-  assert.equal(r.t, 'welcome');
+  assert.equal(r.t, 'error');
+  assert.equal(r.code, 'mm-off');
+  const privateRoom = await client(port, 'Private').hello('create');
+  assert.equal(privateRoom.t, 'welcome');
   const l = await list(port);
   assert.equal(l.enabled, false);
   assert.deepEqual(l.rooms, []);
