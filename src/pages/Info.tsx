@@ -220,7 +220,7 @@ export function SettingsPage() {
               {(['low', 'auto', 'high'] as const).map((q) => <button key={q} className={s.quality === q ? 'on' : ''} onClick={() => { click(); set({ quality: q }); }}>{q[0].toUpperCase() + q.slice(1)}</button>)}
             </div>
           </div>
-          <div className="switch"><span>Reduce camera motion</span><Toggle on={s.reducedMotion} onChange={(v) => set({ reducedMotion: v })} label="Reduce motion" /></div>
+          <div className="switch"><span>Reduce motion</span><Toggle on={s.reducedMotion} onChange={(v) => set({ reducedMotion: v })} label="Reduce motion" /></div>
         </div>
         <div className="panel glass col">
           <h3>Data</h3>

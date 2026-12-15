@@ -22,18 +22,34 @@ function floorTexture() {
   const c = S / 2;
   // sunburst
   for (let i = 0; i < 24; i++) {
-    g.fillStyle = i % 2 ? '#fff4dc' : '#ffe9c2';
+    g.fillStyle = i % 2 ? '#8c78fb' : '#8065f2';
     g.beginPath();
     g.moveTo(c, c);
     g.arc(c, c, c, (i / 24) * Math.PI * 2, ((i + 1) / 24) * Math.PI * 2);
     g.fill();
   }
   const ring = (r: number, w: number, col: string) => { g.strokeStyle = col; g.lineWidth = w * S; g.beginPath(); g.arc(c, c, r * c, 0, Math.PI * 2); g.stroke(); };
-  ring(0.955, 0.05, '#ff7eb6');
+  ring(0.955, 0.05, '#ffc532');
   ring(0.885, 0.014, '#ffffff');
-  ring(0.62, 0.02, '#8fdcff');
-  ring(0.27, 0.035, '#b79bff');
-  g.fillStyle = '#d9c8ff';
+  ring(0.69, 0.012, '#ac9dff');
+  ring(0.51, 0.026, '#d9d1ff');
+  for (let i = 0; i < 32; i++) {
+    const a = i * Math.PI / 16;
+    g.save();
+    g.translate(c + Math.cos(a) * 0.79 * c, c + Math.sin(a) * 0.79 * c);
+    g.rotate(a);
+    g.fillStyle = i % 2 ? '#fff6ab' : '#fff';
+    g.beginPath();
+    for (let j = 0; j < 10; j++) {
+      const angle = j * Math.PI / 5;
+      const r = (j % 2 ? 0.024 : 0.053) * c;
+      g.lineTo(r * Math.cos(angle), r * Math.sin(angle));
+    }
+    g.fill();
+    g.restore();
+  }
+  ring(0.30, 0.018, '#ffcf4e');
+  g.fillStyle = '#ac9aff';
   g.beginPath();
   g.arc(c, c, 0.25 * c, 0, Math.PI * 2);
   g.fill();
@@ -93,6 +109,9 @@ export class World {
   private confPos: THREE.Vector3[] = [];
   private confRot: THREE.Vector3[] = [];
   private confLife = 0;
+  night = {value:0};
+  props = new THREE.Group();
+  arches = new THREE.Group();
   foregroundClouds = new THREE.Group();
   orb = new THREE.Group();
   /** the two candy windmills (hidden on the home screen, where they would sit behind the title) */
@@ -102,23 +121,28 @@ export class World {
 
   constructor() {
     const G = this.group;
+    G.add(this.props, this.arches);
     // ---------- sky
     const sky = new THREE.Mesh(
       new THREE.SphereGeometry(140, 32, 20),
       new THREE.ShaderMaterial({
         side: THREE.BackSide, depthWrite: false, fog: false, toneMapped: false,
-        uniforms: {},
+        uniforms: {uNight:this.night},
         vertexShader: 'varying vec3 vP; void main(){ vP = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
-        fragmentShader: `varying vec3 vP;
+        fragmentShader: `uniform float uNight; varying vec3 vP;
           void main(){
-            float h = vP.y;
-            vec3 top = vec3(0.20,0.56,1.0), mid = vec3(0.50,0.82,1.0), hor = vec3(1.0,0.84,0.93), low = vec3(1.0,0.91,0.70);
-            vec3 c = mix(hor, mid, smoothstep(0.0,0.28,h));
-            c = mix(c, top, smoothstep(0.25,0.9,h));
-            c = mix(c, low, smoothstep(0.0,-0.35,h));
-            // soft sun glow
-            float sun = pow(max(dot(vP, normalize(vec3(0.45,0.5,-0.75))),0.0), 22.0);
-            c += vec3(1.0,0.95,0.75) * sun * 0.55;
+            vec3 dir = normalize(vP);
+            float h = dir.y;
+            vec3 c = mix(vec3(.99,.88,1.), vec3(.32,.86,1.), smoothstep(-.18,.055,h));
+            c = mix(c, vec3(.17,.44,.98), smoothstep(.02,.36,h));
+            // Subtle rays fan out from the horizon behind the lineup.
+            float rays = smoothstep(-.1,.35,cos(18. * atan(h+.075,dir.x+.0001)));
+            c += .055 * rays * smoothstep(-.12,.05,h);
+            vec3 night = mix(vec3(.42,.16,.68),vec3(.055,.025,.19),smoothstep(-.3,.17,h));
+            vec2 cell = dir.xy * 55.;
+            float hash = fract(sin(dot(floor(cell),vec2(73.5,229.3)))*2154.);
+            float stars = step(.78,hash)*(1.-smoothstep(.01,.09,length(fract(cell)-.5)));
+            c=mix(c,night+stars*.82,uNight);
             gl_FragColor = vec4(c,1.0);
           }`,
       }),
@@ -138,12 +162,12 @@ export class World {
     m(G, new THREE.TorusGeometry(4.7, 0.3, 12, 60), toy('#ffd23f'), [0, -1.25, 0], [Math.PI / 2, 0, 0]);
 
     // ---------- inflatable arches behind the stage
-    const archCols = ['#38b6ff', '#ffd23f', '#ff5fa2'];
+    const archCols = ['#ff4185', '#ffb526', '#23e2b0'];
     archCols.forEach((col, i) => {
-      const r = 5.6 - i * 1.25;
-      const a = m(G, new THREE.TorusGeometry(r, 0.42, 18, 56, Math.PI), toy(col, { coat: 0.8, rough: 0.3 }), [0, -0.1, -5.4 + i * 0.1]);
+      const r = 5.9 - i * 0.55;
+      const a = m(this.arches, new THREE.TorusGeometry(r, 0.305, 16, 72, Math.PI), toy(col, { coat: 0.8, rough: 0.3 }), [0, -0.1, -5.4 + i * 0.1]);
       const phase = i;
-      this.ticks.push((t) => { a.scale.y = 1 + Math.sin(t * 1.4 + phase) * 0.012; });
+      this.ticks.push((t) => { a.scale.y = 1 + Math.sin(t * 1.4 + phase) * 0.006; });
     });
 
     // ---------- the mystery orb (the "secret word" lives here)
@@ -193,12 +217,12 @@ export class World {
       m(tr, new THREE.CylinderGeometry(0.07, 0.09, 1.5, 10), toy('#ffffff'), [0, 0.75, 0]);
       const head = m(tr, new THREE.SphereGeometry(0.62, 24, 18), toy(col, { coat: 0.9, rough: 0.25 }), [0, 1.75, 0], [0, 0, 0], [1, 1, 0.55]);
       m(tr, new THREE.TorusGeometry(0.3, 0.05, 8, 24), toy('#ffffff'), [0, 1.75, 0.33], [0, 0, 0], 1, false);
-      G.add(tr);
+      this.props.add(tr);
       const ph = x;
       this.ticks.push((t) => { tr.rotation.z = Math.sin(t * 1.3 + ph) * 0.04; head.rotation.z = t * 0.2; });
     }
     for (const [x, z, col] of [[-5.8, 2.6, '#3ddc97'], [5.8, 2.5, '#ffd23f'], [-5.2, -3.9, '#38b6ff'], [4.9, -4.3, '#ff5fa2']] as [number, number, string][]) {
-      const d = m(G, new THREE.SphereGeometry(0.42, 24, 14, 0, Math.PI * 2, 0, Math.PI / 2), toy(col, { coat: 1, rough: 0.2 }), [x, 0, z]);
+      const d = m(this.props, new THREE.SphereGeometry(0.42, 24, 14, 0, Math.PI * 2, 0, Math.PI / 2), toy(col, { coat: 1, rough: 0.2 }), [x, 0, z]);
       const ph = x * 2;
       this.ticks.push((t) => { const k = 1 + Math.sin(t * 2.2 + ph) * 0.06; d.scale.set(1 / k, k, 1 / k); });
     }
@@ -212,17 +236,18 @@ export class World {
       const u = i / 26;
       const x = -6.2 + u * 12.4;
       const y = 5.3 - Math.sin(u * Math.PI) * 1.0;
-      const f = m(G, flagGeo, toy(flagCols[i % flagCols.length], { side: THREE.DoubleSide }), [x, y - 0.17, -6.3], [0, 0, 0], 1, false);
+      const f = m(this.props, flagGeo, toy(flagCols[i % flagCols.length], { side: THREE.DoubleSide }), [x, y - 0.17, -6.3], [0, 0, 0], 1, false);
       this.ticks.push((t) => { f.rotation.x = Math.sin(t * 2.6 + i * 0.7) * 0.22; });
     }
     for (const d of [-1, 1]) {
-      m(G, new THREE.CylinderGeometry(0.09, 0.12, 5.9, 12), toy('#ffffff'), [d * 6.25, 2.6, -6.3]);
-      m(G, new THREE.SphereGeometry(0.2, 16, 12), toy('#ffd23f'), [d * 6.25, 5.6, -6.3]);
+      m(this.props, new THREE.CylinderGeometry(0.09, 0.12, 5.9, 12), toy('#ffffff'), [d * 6.25, 2.6, -6.3]);
+      m(this.props, new THREE.SphereGeometry(0.2, 16, 12), toy('#ffd23f'), [d * 6.25, 5.6, -6.3]);
     }
 
     G.add(this.foregroundClouds);
     // ---------- clouds
     const cloudMat = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 1, emissive: '#bcdcff', emissiveIntensity: 0.35, fog: false });
+    this.ticks.push(()=>{cloudMat.emissiveIntensity=.35*(1-this.night.value);});
     const puff = new THREE.SphereGeometry(1, 16, 12);
     for (let i = 0; i < 16; i++) {
       const cl = new THREE.Group();
@@ -237,6 +262,34 @@ export class World {
       (cl.position.z + cl.scale.z * 2 > -5 ? this.foregroundClouds : G).add(cl);
       const speed = 0.25 + (i % 3) * 0.12;
       this.ticks.push((_t, dt) => { cl.position.x += dt * speed; if (cl.position.x > 60) cl.position.x = -60; });
+    }
+
+    // Pearl clouds at the foot of the rainbow, with floating gold stars.
+    const star = new THREE.Shape();
+    for (let i = 0; i < 10; i++) {
+      const a = Math.PI * (0.5 + i / 5);
+      const r = i % 2 ? 0.52 : 1;
+      const x = r * Math.cos(a), y = r * Math.sin(a);
+      if (i === 0) star.moveTo(x, y);
+      else star.lineTo(x, y);
+    }
+    star.closePath();
+    const candy = new THREE.ExtrudeGeometry(star, { depth: 0.23, bevelSize: 0.105, bevelThickness: 0.13, bevelSegments: 3 });
+    candy.center();
+    const gold = toy('#ffb817', { rough: 0.27, coat: 0.9, emissive: 0.13 });
+    for (const side of [-1, 1]) {
+      for (let i = 0; i < 7; i++) {
+        const sz = 0.9 + 0.47 * Math.cos(i * 2.4);
+        m(this.arches, puff, cloudMat, [side * (3.1 + i * 0.95), 0.78 + i * .12, -4.9], [0,0,0], [1.32,sz,0.74], false);
+      }
+      for (const [x, y, size] of [[2.55, 3.05, 0.32], [1.65, 3.72, 0.16], [5.9, 4.3, 0.39]]) {
+        const gem = m(this.arches, candy, gold, [side*x, y, -3.85], [0,0,0], size, false);
+        this.ticks.push((t) => {
+          const phase = t * 1.6 + side * x;
+          gem.position.y = y + Math.sin(phase) * 0.11;
+          gem.rotation.set(.1, .45 * Math.cos(phase), side * .24 + .17 * Math.sin(phase));
+        });
+      }
     }
 
     // ---------- distant floating islets
@@ -264,7 +317,7 @@ export class World {
       // spread left-right, always well behind the stage so they never float through the players
       const bx = Math.sin(ang) * rad;
       const bz = -8 - Math.abs(Math.cos(ang)) * 3 - (i % 3) * 1.5;
-      G.add(b);
+      this.props.add(b);
       this.ticks.push((t) => {
         const y = ((t * 0.35 + i * 1.7) % 14) - 3;
         b.position.set(bx + Math.sin(t * 0.6 + i) * 0.4, y, bz);

@@ -4,7 +4,7 @@ import { colorOf } from '../../shared/cosmetics';
 import type { Look } from '../../shared/types';
 import { drawDefaultFace, makeFaceMaterial, type Expr, type FaceMaterial } from './faceTex';
 
-export type Anim = 'idle' | 'walk' | 'wave' | 'talk' | 'think' | 'nervous' | 'sus' | 'point' | 'celebrate' | 'defeat' | 'shock' | 'dance';
+export type Anim = 'idle' | 'walk' | 'wave' | 'talk' | 'think' | 'nervous' | 'sus' | 'point' | 'celebrate' | 'defeat' | 'shock' | 'dance' | 'spin' | 'laugh' | 'innocent' | 'flail' | 'dizzy' | 'facepalm';
 
 const INK = '#2b1b4e';
 const Z_SQUASH = 0.92;
@@ -235,7 +235,7 @@ function suitMaterial(look: Look) {
   const tex = new THREE.CanvasTexture(cv);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = 4;
-  m = new THREE.MeshPhysicalMaterial({ map: tex, roughness: 0.42, clearcoat: 0.5, clearcoatRoughness: 0.3, sheen: 0.4, sheenRoughness: 0.5, sheenColor: new THREE.Color(c.accent) });
+  m = new THREE.MeshPhysicalMaterial({ map: tex, roughness: 0.38, clearcoat: 0.64, clearcoatRoughness: 0.24, sheen: 0.28, sheenRoughness: 0.5, sheenColor: new THREE.Color(c.accent) });
   suitCache.set(key, m);
   return m;
 }
@@ -547,8 +547,17 @@ function poseFor(a: Anim, t: number, ph: number): Pose {
       p.aLx = -0.7 * s(9 * t);
       p.aRx = 0.7 * s(9 * t);
       break;
+    case 'spin':
+      p.aLz = -1.45;
+      p.aRz = 1.45;
+      p.lL = -.42;
+      p.lR = .42;
+      break;
     case 'wave':
-      p.aRz = 2.45 + 0.4 * s(11 * t);
+      p.aRz = 2.28 + 0.47 * s(11 * t + ph);
+      p.aRx = .35 + .22 * s(11 * t + ph + 1);
+      p.aLz = -.54;
+      p.yaw = -.15 + .09 * s(5.5 * t + ph);
       p.lz = -0.07;
       p.by = 0.03 * Math.abs(s(5.5 * t));
       break;
@@ -559,11 +568,13 @@ function poseFor(a: Anim, t: number, ph: number): Pose {
       p.aRz = 0.75;
       p.aLx = -0.7 + 0.3 * s(4 * t + 1);
       p.aLz = -0.7;
-      p.lz = 0.04 * s(3 * t);
+      p.lz = 0.06 * s(3 * t);
+      p.lx = 0.075 * s(6 * t + ph);
+      p.yaw = .26 * s(2.1 * t + ph);
       break;
     case 'think':
       p.aRx = -2.0;
-      p.aRz = -0.35;
+      p.aRz = -0.35 + .14 * s(t * 4 + ph);
       p.aLx = -0.5;
       p.aLz = 0.25;
       p.lz = 0.09;
@@ -590,22 +601,36 @@ function poseFor(a: Anim, t: number, ph: number): Pose {
       p.lx = 0.12;
       p.by = 0.02 * Math.abs(s(8 * t));
       break;
-    case 'celebrate':
-      p.by = Math.abs(s(7 * t + ph)) * 0.38;
-      p.sq = 1 + 0.09 * s(14 * t + ph * 2);
-      p.aLz = -2.7 + 0.3 * s(12 * t);
-      p.aRz = 2.7 - 0.3 * s(12 * t + 1);
-      p.yaw = 0.45 * s(3.5 * t + ph);
-      p.lL = 0.3 * s(7 * t);
-      p.lR = -0.3 * s(7 * t);
+    case 'celebrate': {
+      // Alternate kicks on successive leaps. Keep a short beat on the ground.
+      const beat = (t * 1.48 + ph) % 2;
+      const u = Math.min(1, (beat % 1) / .73);
+      const air = 4 * u * (1 - u);
+      const kick = beat < 1 ? 1 : -1;
+      p.by = air * .36;
+      p.sq = 1 + .07 * air - .105 * Math.sin(Math.PI * Math.max(0, (beat % 1 - .73) / .27));
+      p.aLz = -1.45 - air * 1.24;
+      p.aRz = 1.45 + air * 1.24;
+      p.yaw = kick * air * .33;
+      p.lL = kick * air * .78;
+      p.lR = -p.lL;
       break;
-    case 'dance':
-      p.by = Math.abs(s(6 * t + ph)) * 0.1;
-      p.lz = 0.16 * s(6 * t + ph);
-      p.aLz = -1.3 + 0.9 * s(6 * t + ph);
-      p.aRz = 1.3 + 0.9 * s(6 * t + ph);
-      p.yaw = 0.3 * s(3 * t + ph);
+    }
+    case 'dance': {
+      const beat = 5.6 * t + ph;
+      const sway = s(beat);
+      p.by = .09 * sway * sway;
+      p.sq = 1 - .055 * Math.cos(2 * beat);
+      p.lz = .15 * sway;
+      p.aLz = -1.38 + 1.08 * sway;
+      p.aRz = 1.38 + 1.08 * sway;
+      p.aLx = -.32 * Math.cos(beat);
+      p.aRx = -p.aLx;
+      p.lL = -.85 * Math.max(0, sway);
+      p.lR = -.85 * Math.max(0, -sway);
+      p.yaw = .36 * s(beat - .7);
       break;
+    }
     case 'defeat':
       p.lx = 0.42;
       p.sq = 0.93;
@@ -614,6 +639,31 @@ function poseFor(a: Anim, t: number, ph: number): Pose {
       p.aLz = -0.12;
       p.aRz = 0.12;
       p.yaw = 0.14 * s(4.5 * t);
+      break;
+    case 'facepalm':
+      p.aRx=-2.12; p.aRz=-.49;
+      p.lx=.27; p.yaw=.19*s(10*t);
+      p.aLz=-.2; p.sq=.93;
+      break;
+    case 'laugh':
+      p.lx=-.15+.2*s(15*t);
+      p.sq=.98+.09*s(15*t);
+      p.aLx=p.aRx=-1.3;
+      p.aLz=.68; p.aRz=-.68;
+      p.lz=.14*s(5*t);
+      break;
+    case 'innocent':
+      p.aLz=-1.45-.45*s(7*t);p.aRz=-p.aLz;
+      p.lz=.13*s(4*t);p.yaw=.38*s(5*t);
+      break;
+    case 'flail':
+      p.aLz=-2.15+s(26*t);p.aRz=2.15+s(26*t);
+      p.lL=1.17*s(24*t);p.lR=-p.lL;p.sq=1.08;
+      break;
+    case 'dizzy':
+      p.lx=.21;
+      p.lz=.27*s(9*t);p.yaw=.47*s(9*t+1);p.sq=.91;
+      p.aLz=-.96;p.aRz=.96;
       break;
     case 'shock':
       p.lx = -0.28;
@@ -628,7 +678,7 @@ function poseFor(a: Anim, t: number, ph: number): Pose {
 }
 
 const EXPR: Record<Anim, Expr> = {
-  idle: 'idle', walk: 'idle', wave: 'happy', talk: 'talk', think: 'think', nervous: 'nervous', sus: 'sus', point: 'sus', celebrate: 'happy', dance: 'happy', defeat: 'sad', shock: 'shock',
+  facepalm:'sad', innocent:'idle', laugh:'happy', flail:'shock', dizzy:'dizzy', spin: 'happy', idle: 'idle', walk: 'idle', wave: 'happy', talk: 'talk', think: 'think', nervous: 'nervous', sus: 'sus', point: 'sus', celebrate: 'happy', dance: 'happy', defeat: 'sad', shock: 'shock',
 };
 
 export type FaceSource = { kind: 'packed'; texture: THREE.Texture; ready: () => boolean } | null;
@@ -659,8 +709,9 @@ export class Character {
   private phase = Math.random() * 6.28;
   private blinkAt = 1 + Math.random() * 3;
   private lastFaceKey = '';
-  private hopV = 0;
-  private hopY = 0;
+  private jump: { start: number; speed: number; spin: boolean } | null = null;
+  private sparks?: THREE.InstancedMesh;
+  private sparkMatrix = new THREE.Object3D();
   private t = 0;
   look!: Look;
   anim: Anim = 'idle';
@@ -728,36 +779,95 @@ export class Character {
 
   setFaceSource(src: FaceSource) { this.faceSource = src; }
 
-  /** A quick happy hop (tap reactions, turn start, votes landing…). */
-  hop(power = 2.6) { if (this.hopY < 0.02) this.hopV = power; }
+  hop(speed = 2.6, spin = false) {
+    if (spin || !this.jump) this.jump = { start: this.t, speed, spin };
+  }
 
-  update(dt: number) {
+  // One draw call for the little four-point glints that follow a trick.
+  private sparkle(progress: number) {
+    if (progress <= 0 || progress >= 1) {
+      if (this.sparks) this.sparks.visible = false;
+      return;
+    }
+    if (!this.sparks) {
+      const geo = cached('glint', () => {
+        const shape = new THREE.Shape();
+        shape.moveTo(0, 1);
+        shape.quadraticCurveTo(.12, .14, .75, 0);
+        shape.quadraticCurveTo(.12, -.14, 0, -1);
+        shape.quadraticCurveTo(-.12, -.14, -.75, 0);
+        shape.quadraticCurveTo(-.12, .14, 0, 1);
+        return new THREE.ShapeGeometry(shape, 4);
+      });
+      this.sparks = new THREE.InstancedMesh(geo, new THREE.MeshBasicMaterial({ side: THREE.DoubleSide, toneMapped: false }), 10);
+      this.sparks.frustumCulled = false;
+      this.root.add(this.sparks);
+      for (let i = 0; i < 10; i++) this.sparks.setColorAt(i, new THREE.Color(i % 3 ? '#fff' : '#ffe445'));
+    }
+    this.sparks.visible = true;
+    const d = this.sparkMatrix;
+    for (let i = 0; i < 10; i++) {
+      const u = Math.max(0, (progress - .035 * i) / (1 - .035 * i));
+      const a = 2.4 * i + 2.8 * u;
+      const r = .6 + u * .65;
+      d.position.set(r * Math.cos(a), .25 + u * (1.45 + i % 3 * .55), r * Math.sin(a));
+      d.rotation.z = .45 * Math.sin(a);
+      d.scale.setScalar(.145 * Math.sin(Math.PI * u));
+      d.updateMatrix();
+      this.sparks.setMatrixAt(i, d.matrix);
+    }
+    this.sparks.instanceMatrix.needsUpdate = true;
+  }
+
+  airborne(value:boolean) { this.blob.visible=!value; }
+
+  update(dt: number, reduced = false) {
     this.t += dt;
     const t = this.t;
-    const target = poseFor(this.anim, t, this.phase);
+    if (reduced) this.jump = null;
+    const target = poseFor(this.anim, reduced ? 0 : t, this.phase);
+    if (reduced) { target.by = 0; target.lL = target.lR = 0; }
     const k = 1 - Math.exp(-dt * 11);
     const p = this.pose;
     (Object.keys(p) as (keyof Pose)[]).forEach((key) => { p[key] += (target[key] - p[key]) * k; });
 
-    // hop physics with a little squash on landing
-    if (this.hopV !== 0 || this.hopY > 0) {
-      this.hopV -= 9.5 * dt;
-      this.hopY += this.hopV * dt;
-      if (this.hopY <= 0) { this.hopY = 0; this.hopV = 0; }
-    }
+    // Wind up, take a ballistic arc, then let the landing compression settle.
+    let lift = 0, squash = 0, turn = 0, kick = 0;
+    const jump = this.jump;
+    if (jump) {
+      const elapsed = t - jump.start;
+      const flight = 2 * jump.speed / 10;
+      const age = elapsed - .12;
+      if (age < 0) squash = -.14 * Math.sin(Math.PI * elapsed / .12);
+      else if (age < flight) {
+        const u = age / flight;
+        lift = age * (jump.speed - 5 * age);
+        squash = .095 * Math.cos(Math.PI * u);
+        kick = Math.sin(Math.PI * u);
+        if (jump.spin) turn = 2 * Math.PI * u * u * (3 - 2 * u);
+      } else {
+        const land = age - flight;
+        squash = -.17 * Math.exp(-10 * land) * Math.cos(23 * land);
+        if (land > .35) this.jump = null;
+      }
+      if (jump.spin) this.sparkle(age / (flight + .32));
+    } else if (this.sparks?.visible) this.sparkle(0);
     this.lookYawNow += (this.lookYaw - this.lookYawNow) * (1 - Math.exp(-dt * 6));
 
-    this.rig.position.y = p.by + this.hopY;
-    this.blob.scale.setScalar(Math.max(0.55, 1 - (p.by + this.hopY) * 0.9));
-    this.rig.rotation.set(p.lx, p.yaw + this.lookYawNow, p.lz);
-    const stretch = p.sq + Math.min(0.12, Math.abs(this.hopV) * 0.03);
+    this.rig.position.y = p.by + lift;
+    this.blob.scale.setScalar(Math.max(0.55, 1 - (p.by + lift) * 0.9));
+    this.rig.rotation.set(p.lx, p.yaw + this.lookYawNow + turn, p.lz);
+    const stretch = p.sq + squash;
     const wide = 1 / Math.sqrt(stretch);
     this.torso.scale.set(wide, stretch, wide);
-    this.armL.rotation.set(p.aLx, 0, p.aLz);
-    this.armR.rotation.set(p.aRx, 0, p.aRz);
-    this.legL.rotation.x = p.lL;
-    this.legR.rotation.x = p.lR;
-    for (const s of this.spinners) s(t, dt);
+    this.armL.rotation.set(p.aLx, 0, p.aLz - kick * .62);
+    this.armR.rotation.set(p.aRx, 0, p.aRz + kick * .62);
+    // Lift the mitt to the forehead for a facepalm, reach out on the vote.
+    const reach=this.anim==='facepalm'?1.76:this.anim==='point'?1.53:1;
+    this.armR.scale.y+=(reach-this.armR.scale.y)*k;
+    this.legL.rotation.x = p.lL - kick * .49;
+    this.legR.rotation.x = p.lR + kick * .42;
+    if (!reduced) for (const s of this.spinners) s(t, dt);
 
     // face: live packed frame when available, otherwise the animated cartoon face
     const live = this.faceSource && this.faceSource.ready() ? this.faceSource : null;
@@ -766,7 +876,7 @@ export class Character {
     } else {
       if (this.faceMat.map !== this.faceTex) { this.faceMat.map = this.faceTex; this.faceMat.userData.uPacked.value = 0; this.lastFaceKey = ''; }
       if (t > this.blinkAt + 0.14) this.blinkAt = t + 1.6 + Math.random() * 3.5;
-      const blink = t > this.blinkAt ? 1 : 0;
+      const blink = t > this.blinkAt ? Math.round(Math.sin((t - this.blinkAt) * Math.PI / .14) * 4) / 4 : 0;
       const expr = EXPR[this.anim];
       const moving = expr === 'talk' || expr === 'nervous' || expr === 'sus';
       const key = `${this.look.face}|${expr}|${blink}|${moving ? Math.floor(t * 12) : 0}`;
@@ -779,6 +889,10 @@ export class Character {
   }
 
   dispose() {
+    if (this.sparks) {
+      (this.sparks.material as THREE.Material).dispose();
+      this.sparks.dispose();
+    }
     this.faceTex.dispose();
     this.faceMat.dispose();
   }

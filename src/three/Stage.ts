@@ -5,6 +5,8 @@ import type { Look } from '../../shared/types';
 import { faceCam } from '../lib/face';
 import { settingsStore } from '../lib/store';
 import { Character, toy, type Anim, type FaceSource } from './Character';
+import { Show } from './Show';
+import type { Shot } from '../components/Verdict';
 import { World } from './World';
 
 export interface ActorSpec {
@@ -32,6 +34,9 @@ export interface SceneSpec {
   /** where the scene centre sits on screen (0..1), for wide and tall viewports */
   frame?: { wide: [number, number]; tall: [number, number] };
   zoom?: number;
+  wideZoom?: number;
+  shot?: Shot;
+  voting?: boolean;
   /** tall screens, home: the free strip of screen (0..1 from the top) the crew must fit inside */
   box?: { top: number; bottom: number };
   onTap?: (id: string) => void;
@@ -86,7 +91,11 @@ export class Stage {
   private drag: { x: number; y: number; t: number; moved: boolean } | null = null;
   private podiumPool: THREE.Group[] = [];
   private sun: THREE.DirectionalLight;
+  private show: Show;
   private raf = 0;
+  private trickIndex = 0;
+  private motionPref = matchMedia('(prefers-reduced-motion: reduce)');
+  private get reduced() { return settingsStore.get().reducedMotion || this.motionPref.matches; }
   private snapped = false;
   private hitGeo = new THREE.CapsuleGeometry(0.55, 0.8, 4, 8);
   private hitMat = new THREE.MeshBasicMaterial({ visible: false });
@@ -103,14 +112,15 @@ export class Stage {
 
     const pm = new THREE.PMREMGenerator(r);
     this.scene.environment = pm.fromScene(new RoomEnvironment(), 0.04).texture;
-    this.scene.environmentIntensity = 0.42;
+    this.scene.environmentIntensity = 0.34;
     pm.dispose();
     this.scene.fog = new THREE.Fog('#ffd6ec', 45, 150);
     this.scene.add(this.world.group);
 
-    this.scene.add(new THREE.HemisphereLight('#d9f0ff', '#ffb8d8', 0.85));
+    const fill=new THREE.HemisphereLight('#d9f0ff', '#ffb8d8', 0.85);
+    this.scene.add(fill);
     const sun = (this.sun = new THREE.DirectionalLight('#fff1dc', 3.1));
-    sun.position.set(5.5, 10, 7);
+    sun.position.set(7, 9, 5);
     sun.castShadow = true;
     sun.shadow.mapSize.set(2048, 2048);
     sun.shadow.camera.left = -9;
@@ -122,9 +132,10 @@ export class Stage {
     sun.shadow.normalBias = 0.03;
     sun.shadow.radius = 5;
     this.scene.add(sun);
-    const rim = new THREE.DirectionalLight('#9fd0ff', 0.7);
+    const rim = new THREE.DirectionalLight('#c0ebff', 2.1);
     rim.position.set(-6, 4, -6);
     this.scene.add(rim);
+    this.show=new Show(this.scene,sun,fill,this.world.night);
 
     this.localTex = new THREE.CanvasTexture(faceCam.canvas);
     this.localTex.colorSpace = THREE.SRGBColorSpace;
@@ -158,6 +169,7 @@ export class Stage {
 
   apply(spec: SceneSpec) {
     if (spec.mode !== this.spec.mode) this.modeSince = this.t;
+    if (spec.shot && !this.spec.shot) for (const a of this.actors.values()) a.react=null;
     const settled = this.spec.mode === 'ring' && spec.mode === 'ring' && this.t - this.modeSince > 0.6;
     this.spec = spec;
     const seen = new Set<string>();
@@ -181,7 +193,7 @@ export class Stage {
           a.pos.set(slot.x * 1.5, slot.y, -5.2);
         }
         ch.root.position.copy(a.pos);
-        ch.root.rotation.y = a.yaw;
+        ch.root.rotation.set(0,a.yaw,0);
         this.scene.add(ch.root);
         this.actors.set(s.id, a);
         ch.root.scale.setScalar(0.01);
@@ -213,11 +225,20 @@ export class Stage {
   react(id: string, anim: Anim, secs = 1.6) {
     const a = this.actors.get(id);
     if (!a) return;
+    const lines: Partial<Record<Anim,string>>={shock:'?!',laugh:'HA HA!',innocent:'Who, me?',sus:'Hmm…',nervous:'Gulp!',wave:'Hey!',facepalm:'Bruh…'};
+    if (lines[anim] && !this.reduced && !this.spec.shot) {
+      const pop=document.createElement('span');
+      pop.className='reaction '+anim;
+      pop.textContent=lines[anim]!;
+      a.label.querySelector('.reaction')?.remove();
+      a.label.appendChild(pop);
+    }
     a.react = { anim, until: this.t + secs };
-    a.ch.hop(2.2);
+    a.ch.hop(anim === 'spin' ? 2.95 : 2.2, anim === 'spin');
   }
   hop(id: string) { this.actors.get(id)?.ch.hop(); }
   confetti(id?: string) {
+    if (this.reduced) return;
     const a = id ? this.actors.get(id) : undefined;
     this.world.burst(a ? a.pos.clone() : new THREE.Vector3(0, 0.5, 0));
   }
@@ -226,17 +247,15 @@ export class Stage {
   // ---------------------------------------------------------------- internals
 
   private get aspect() { return this.w / this.h; }
-  private get tall() { return this.aspect < 0.85; }
+  private get tall() { return this.spec.mode === 'home' || this.spec.mode === 'solo' ? this.w <= 760 : this.aspect < 0.85; }
 
   private layout(mode: SceneSpec['mode'], n: number): Slot[] {
     const out: Slot[] = [];
     if (mode === 'solo') return Array.from({ length: n }, () => ({ x: 0, y: 0.22, z: 0.6, yaw: 0, scale: 1.2 }));
     if (mode === 'home') {
-      const spread = this.tall ? 0.56 : Math.min(0.86, Math.max(0.66, this.aspect / 2.1));
-      const base: [number, number, number, number][] = [[0, 0.9, 0, 1.28], [-1.75, -0.2, 0.28, 1], [1.75, -0.1, -0.28, 1], [-3.25, -1.5, 0.4, 0.95], [3.25, -1.6, -0.4, 0.95]];
       for (let i = 0; i < n; i++) {
-        const b = base[i % base.length];
-        out.push({ x: b[0] * spread, y: 0, z: b[1], yaw: b[2], scale: b[3] * (this.tall && i > 0 ? 0.9 : 1) });
+        const side = i === 0 ? 0 : i === 1 ? -1 : 1;
+        out.push({ x: side * 1.31, y: 0, z: i ? -0.38 : 0.8, yaw: -side * .16, scale: i ? 1.02 : 1.28 });
       }
       return out;
     }
@@ -289,18 +308,18 @@ export class Stage {
 
   private setCameraGoal() {
     const { mode } = this.spec;
-    const zoom = this.spec.zoom ?? 1;
+    const zoom = (!this.tall ? this.spec.wideZoom : undefined) ?? this.spec.zoom ?? 1;
     const fit = (halfW: number, minDist: number) => Math.max(minDist, halfW / (TAN * this.aspect));
     if (mode === 'home') {
-      let d = this.tall ? fit(1.75, 7) : fit(4.6, 8.2);
+      let d = this.tall ? fit(1.94, 7) : fit(4.0, 7.3);
       const box = this.tall ? this.spec.box : undefined;
       if (box) {
         // the front Guy stands ~d away and is ~2.35 units tall with a hat: step back until it fits the strip
         const px = Math.max(60, (box.bottom - box.top) * this.h);
-        d = Math.max(fit(1.75, 4), (2.35 * this.h) / (2 * TAN * px));
+        d = Math.max(fit(1.94, 4), (3.45 * this.h) / (2 * TAN * px));
       }
-      this.goalPos.set(0, 1.9, d * zoom + 0.9);
-      this.goalTarget.set(0, 1.05, 0);
+      this.goalPos.set(0, 2.25, d * zoom + 0.8);
+      this.goalTarget.set(0, 1.2, 0);
     } else if (mode === 'solo') {
       const d = this.tall ? fit(1.25, 4.8) : 5.0;
       this.goalPos.set(0, 1.5, d * zoom + 0.6);
@@ -323,9 +342,9 @@ export class Stage {
         this.goalPos.set(0, top / 2 + distance * Math.sin(pitch), 1.5 + distance * Math.cos(pitch));
       }
       const f = this.spec.focus ? this.actors.get(this.spec.focus) : null;
-      if (f && !this.tall && n <= 5) {
-        this.goalTarget.lerp(new THREE.Vector3(f.slot.x, f.slot.y + 1, f.slot.z), 0.3);
-        this.goalPos.lerp(new THREE.Vector3(f.slot.x, f.slot.y + 1.6, f.slot.z + 5), 0.16);
+      if (f && !this.tall && n <= 5 && !this.reduced) {
+        this.goalTarget.lerp(new THREE.Vector3(f.slot.x, f.slot.y + 1, f.slot.z), 0.19);
+        this.goalPos.lerp(new THREE.Vector3(f.slot.x, f.slot.y + 1.6, f.slot.z + 5), 0.12);
       }
     }
   }
@@ -397,6 +416,8 @@ export class Stage {
     el.classList.toggle('dim', !!s.dim);
     el.classList.toggle('crowded', this.spec.mode === 'ring' && this.spec.actors.length >= 5);
     el.classList.toggle('glow', !!s.glow);
+    el.classList.toggle('speaking', s.anim === 'talk');
+    el.classList.toggle('locked', s.tag === 'VOTED');
     const bubble = el.children[0] as HTMLElement;
     const pill = el.children[1] as HTMLElement;
     const badge = pill.children[0] as HTMLElement;
@@ -496,13 +517,17 @@ export class Stage {
   private onUp = (e: PointerEvent) => {
     const d = this.drag;
     this.drag = null;
-    if (!d || d.moved || e.timeStamp - d.t > 700) return;
+    if (this.spec.shot || !d || d.moved || e.timeStamp - d.t > 700) return;
     const ray = new THREE.Raycaster();
     ray.setFromCamera(new THREE.Vector2((e.clientX / this.w) * 2 - 1, -(e.clientY / this.h) * 2 + 1), this.camera);
     const hits = ray.intersectObjects([...this.actors.values()].map((a) => a.hit), false);
     const id = hits[0]?.object.userData.id as string | undefined;
     if (!id) return;
-    this.actors.get(id)?.ch.hop(3);
+    if (this.spec.mode === 'home' || this.spec.mode === 'solo') {
+      const tricks: Anim[] = ['spin', 'dance', 'celebrate', 'wave'];
+      const trick = tricks[this.trickIndex++ % tricks.length];
+      this.react(id, trick, trick === 'spin' ? .83 : 1.75);
+    } else this.actors.get(id)?.ch.hop(3);
     this.onBoing();
     this.spec.onTap?.(id);
   };
@@ -520,29 +545,37 @@ export class Stage {
     for (const a of this.actors.values()) a.copyFrame?.();
 
     // camera
+    const reduced = this.reduced;
     if (mode === 'ambient') {
-      const a = t * 0.06 + 0.4;
+      const a = reduced ? .4 : t * 0.06 + 0.4;
       this.goalPos.set(Math.sin(a) * 13, 5.2, Math.cos(a) * 13 + 1);
       this.goalTarget.set(0, 1.4, -0.5);
     }
     // gentle drifting camera on the menus only; in a game the view holds still so name tags don't wobble
-    const sway = settingsStore.get().reducedMotion || mode === 'ring' ? 0 : 1;
+    const sway = reduced || mode === 'ring' ? 0 : 1;
     this.camPos.lerp(this.goalPos, damp(2.6, dt));
     this.camTarget.lerp(this.goalTarget, damp(3.2, dt));
-    this.camera.position.copy(this.camPos);
+    const shot = this.spec.shot;
+    const subject = shot ? this.actors.get(shot.subject)?.pos : undefined;
+    const lens=this.camPos.clone(), target=this.camTarget.clone();
+    const composition=this.frameNow.clone();
+    this.show.update(shot, !!this.spec.voting && !reduced, dt,t,shot || this.spec.voting ? Array.from(this.actors.values(), a=>a.pos):[],subject,lens,target,composition,this.tall,shot?.lit?this.actors.get(shot.lit)?.pos:undefined);
+    this.camera.position.copy(lens);
     this.camera.position.x += (Math.sin(t * 0.35) * 0.12 + this.pointer.x * 0.18) * sway;
     this.camera.position.y += (Math.cos(t * 0.28) * 0.06 + this.pointer.y * 0.08) * sway;
-    this.camera.lookAt(this.camTarget);
+    this.camera.lookAt(target);
     const fr = this.spec.frame ? (this.tall ? this.spec.frame.tall : this.spec.frame.wide) : [0.5, 0.5];
     this.frameNow.x += (fr[0] - this.frameNow.x) * damp(3, dt);
-    const box = mode === 'ring' ? this.spec.box : undefined;
+    const box = mode === 'ring' && (this.tall || this.actors.size > 5) ? this.spec.box : undefined;
     const frameY = box ? (box.top + box.bottom) / 2 : fr[1];
     this.frameNow.y += (frameY - this.frameNow.y) * damp(3, dt);
-    this.camera.setViewOffset(this.w, this.h, (0.5 - this.frameNow.x) * this.w, (0.5 - this.frameNow.y) * this.h, this.w, this.h);
+    this.camera.setViewOffset(this.w, this.h, (0.5 - composition.x) * this.w, (0.5 - composition.y) * this.h, this.w, this.h);
 
     if (mode === 'solo' && !this.drag) { this.soloYaw += this.soloVel; this.soloVel *= 0.92; }
 
-    // actors
+    // Keep attention on the current speaker without turning faces away from the player.
+    const focus = this.spec.focus && this.actors.get(this.spec.focus);
+    const speaker = focus && focus.spec.anim === 'talk' ? focus : null;
     for (const a of this.actors.values()) {
       const ch = a.ch;
       const s = a.slot;
@@ -561,16 +594,33 @@ export class Stage {
         if (to && to !== a) yawGoal = Math.atan2(to.pos.x - a.pos.x, to.pos.z - a.pos.z) * 0.75 + s.yaw * 0.25;
         if (mode === 'solo') yawGoal = this.soloYaw;
       }
+      const isSubject=shot?.subject===a.spec.id;
+      if (shot && this.show.age>=8.05) {
+        if (isSubject) {
+          yawGoal=0;
+          if (shot.caught) anim=this.show.age<9.3?'shock':this.show.age<10.72?'nervous':this.show.age<13.04?'flail':'dizzy';
+        } else if (subject) {
+          yawGoal=THREE.MathUtils.clamp((subject.x-a.pos.x)*.6,-1,1);
+          if (this.show.age>=10.72) anim=this.show.age<13.04?'shock':'laugh';
+        }
+      }
       ch.anim = anim;
-      ch.lookYaw = mode === 'home' ? THREE.MathUtils.clamp(this.pointer.x * 0.7 - s.x * 0.08, -0.6, 0.6) : 0;
+      ch.lookYaw = !reduced && mode === 'home' ? THREE.MathUtils.clamp(this.pointer.x * 0.36 - s.x * 0.055, -0.34, 0.34) : 0;
+      if (speaker && speaker !== a && anim === 'idle' && !reduced) {
+        ch.lookYaw = THREE.MathUtils.clamp((speaker.pos.x - a.pos.x) * .22, -.52, .52);
+      }
       let dy = yawGoal - a.yaw;
       if (mode !== 'solo') dy = Math.atan2(Math.sin(dy), Math.cos(dy));
       a.yaw += dy * damp(mode === 'solo' ? 14 : 8, dt);
       ch.root.position.copy(a.pos);
-      ch.root.rotation.y = a.yaw;
+      ch.root.rotation.set(0,a.yaw,0);
       const sc = ch.root.scale.x + (s.scale - ch.root.scale.x) * damp(9, dt);
       ch.root.scale.setScalar(sc);
-      ch.update(dt);
+      if(isSubject && shot?.caught) this.show.perform(ch.root);
+      ch.update(dt, reduced);
+      ch.airborne(!!isSubject && this.show.lift>0);
+      const hidden=!!shot && this.show.age>=8.05;
+      a.label.style.visibility=hidden?'hidden':'visible';
       if (a.podium) {
         const ring = a.podium.children[1] as THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>;
         ring.material.emissiveIntensity = a.spec.glow ? 1.6 + Math.sin(t * 6) * 0.8 : 0.35;
@@ -578,6 +628,16 @@ export class Stage {
       }
       // name tag
       if (a.spec.name) {
+        const emote=a.label.querySelector<HTMLElement>('.reaction');
+        if(emote) {
+          if(!a.react) emote.remove();
+          else {
+            this.v.copy(a.pos);this.v.y+=2.16*sc;this.v.project(this.camera);
+            const upper=(1-this.v.y)*.5*this.h;
+            this.v.copy(a.pos).project(this.camera);
+            emote.style.bottom=Math.min((1-this.v.y)*.5*this.h-upper,(1-this.v.y)*.5*this.h-(this.tall?142:83))+'px';
+          }
+        }
         this.v.copy(a.pos);
         if (!this.spec.namesBelow) this.v.y += 1.98 * sc + (a.spec.look.hat !== 'none' ? 0.3 : 0.05);
         this.v.project(this.camera);
@@ -595,10 +655,12 @@ export class Stage {
     }
 
     // keep the space behind the title clear on the home screen
+    this.world.props.visible = mode === 'ambient';
+    this.world.arches.position.z = mode === 'home' && this.tall ? -4 : 0;
     this.world.foregroundClouds.visible = mode !== 'ring';
-    this.world.orb.visible = mode !== 'solo' && mode !== 'home';
-    for (const w of [...this.world.windmills, ...this.world.islets]) w.visible = mode !== 'home';
-    this.world.update(t, dt);
+    this.world.orb.visible = mode === 'ambient';
+    for (const w of [...this.world.windmills, ...this.world.islets]) w.visible = mode === 'ambient';
+    this.world.update(reduced ? 0 : t, reduced ? 0 : dt);
     this.renderer.render(this.scene, this.camera);
   };
 }

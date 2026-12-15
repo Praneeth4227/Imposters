@@ -1,15 +1,15 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Look } from '../../shared/types';
-import { Btn, Icon, Logo, toggleCamera } from '../components/ui';
+import { Btn, Icon, Logo, click, toggleCamera } from '../components/ui';
 import { faceStore } from '../lib/face';
 import { navigate } from '../lib/router';
-import { useScene } from '../lib/stage';
+import { getStage, useScene } from '../lib/stage';
 import { profileStore, useStore } from '../lib/store';
 import type { SceneSpec } from '../three/Stage';
 
 const CREW: { look: Look; anim: 'wave' | 'dance' | 'think' | 'sus' }[] = [
-  { look: { color: 'sky', pattern: 'stripes', hat: 'propeller', acc: 'none', face: 'cheeky' }, anim: 'wave' },
-  { look: { color: 'lemon', pattern: 'overalls', hat: 'party', acc: 'balloon', face: 'classic' }, anim: 'dance' },
+  { look: { color: 'sky', pattern: 'stripes', hat: 'propeller', acc: 'none', face: 'classic' }, anim: 'wave' },
+  { look: { color: 'lemon', pattern: 'overalls', hat: 'headphones', acc: 'none', face: 'classic' }, anim: 'dance' },
   { look: { color: 'mint', pattern: 'dots', hat: 'chef', acc: 'scarf', face: 'sleepy' }, anim: 'think' },
   { look: { color: 'grape', pattern: 'zigzag', hat: 'tophat', acc: 'bowtie', face: 'classic' }, anim: 'sus' },
 ];
@@ -48,11 +48,11 @@ export function Home() {
   const scene = useMemo<SceneSpec>(() => ({
     mode: 'home',
     // phones: the crew fills exactly the strip between the title and the buttons
-    frame: { wide: [0.72, 0.57], tall: [0.5, fit ? fit.top + (fit.bottom - fit.top) * 0.5 : 0.47] },
+    frame: { wide: [0.735, 0.57], tall: [0.5, fit ? fit.top + (fit.bottom - fit.top) * 0.54 : 0.47] },
     box: fit ?? undefined,
     actors: [
       { id: 'me', look: profile.look, face: camOn ? 'local' : null, anim: camOn ? 'wave' : 'idle' },
-      ...CREW.map((c, i) => ({ id: `home${i}`, look: c.look, anim: c.anim })),
+      ...CREW.filter(c => c.look.color !== profile.look.color).slice(0, 2).map((c, i) => ({ id: `home${i}`, look: c.look, anim: c.anim })),
     ],
   }), [profile.look, camOn, fit]);
   useScene(scene);
@@ -65,6 +65,10 @@ export function Home() {
           <p className="tagline">LOOK CUTE. BLUFF SMART. DON'T GET CAUGHT.</p>
         </div>
         <div className="bottom col" style={{ gap: 14 }} ref={bottom}>
+          <button className="trick pe" onClick={() => { click(); getStage()?.react('me', 'spin', .83); }}>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 1Q11 10 20 11Q11 12 10 21Q9 12 0 11Q9 10 10 1M20 14L21 18L25 19L21 20L20 24L19 20L15 19L19 18Z"/></svg>
+            Try a spin
+          </button>
           <div className="cta">
             <Btn color="pink" size="big" id="play-online" onClick={() => navigate('/play/online')}>{Icon.globe} Play Online</Btn>
             <Btn color="yellow" size="big" id="play-offline" onClick={() => navigate('/play/offline')}>{Icon.phone} Play Offline</Btn>

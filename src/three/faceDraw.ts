@@ -1,6 +1,6 @@
 // Face drawing on plain 2D canvases: no three.js here, so the camera code can load before the 3D engine.
-export type Expr = 'idle' | 'happy' | 'nervous' | 'sus' | 'sad' | 'shock' | 'talk' | 'think';
-const INK = '#2b1b4e';
+export type Expr = 'idle' | 'happy' | 'nervous' | 'sus' | 'sad' | 'shock' | 'talk' | 'think' | 'dizzy';
+const INK = '#1c1038';
 
 function star(ctx: CanvasRenderingContext2D, cx: number, cy: number, r: number) {
   ctx.beginPath();
@@ -21,11 +21,11 @@ export function drawDefaultFace(ctx: CanvasRenderingContext2D, s: number, style:
   ctx.clearRect(0, 0, s, s);
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
-  const ex = 0.17 * s; // eye offset from centre
+  const ex = 0.202 * s; // eye offset from centre
   const ey = 0.43 * s;
   const cx = s / 2;
-  let rx = 0.062 * s;
-  let ry = 0.088 * s;
+  let rx = 0.077 * s;
+  let ry = 0.107 * s;
   let lookX = 0;
   let lookY = 0;
   if (expr === 'shock') { rx *= 1.25; ry *= 1.3; }
@@ -34,13 +34,27 @@ export function drawDefaultFace(ctx: CanvasRenderingContext2D, s: number, style:
   if (expr === 'think') { lookX = 0.02 * s; lookY = -0.025 * s; }
 
   // cheeks
-  ctx.fillStyle = 'rgba(255,105,150,0.55)';
+  ctx.fillStyle = 'rgba(255,72,123,0.64)';
   for (const d of [-1, 1]) {
     ctx.beginPath();
-    ctx.ellipse(cx + d * 0.29 * s, 0.56 * s, 0.06 * s, 0.04 * s, 0, 0, Math.PI * 2);
+    ctx.ellipse(cx + d * 0.327 * s, 0.575 * s, 0.078 * s, 0.043 * s, 0, 0, Math.PI * 2);
     ctx.fill();
   }
 
+  if (expr === 'sus' || expr === 'think' || expr === 'nervous') {
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = s * .03;
+    for (const d of [-1, 1]) {
+      const x = cx + d * ex;
+      const y = ey - s * (expr === 'sus' ? .116 : .155);
+      const tilt = expr === 'nervous' ? -.035 : expr === 'think' ? d * .035 : .042;
+      ctx.beginPath();
+      ctx.moveTo(x - d * .07 * s, y + tilt * s);
+      ctx.quadraticCurveTo(x, y - .03 * s, x + d * .07 * s, y - tilt * s);
+      ctx.stroke();
+    }
+  }
+  ry *= 1 - blink * .87;
   const arcEyes = expr === 'happy' || expr === 'sad';
   for (const d of [-1, 1]) {
     const x = cx + d * ex + lookX;
@@ -49,10 +63,18 @@ export function drawDefaultFace(ctx: CanvasRenderingContext2D, s: number, style:
     ctx.strokeStyle = INK;
     ctx.fillStyle = INK;
     ctx.lineWidth = 0.035 * s;
-    if (arcEyes || wink || blink > 0.6) {
+    if(expr==='dizzy') {
+      ctx.beginPath();
+      for(let i=0;i<55;i++){
+        const a=i*.26, r=i*.0019*s;
+        ctx.lineTo(x+r*Math.cos(a),y+r*Math.sin(a));
+      }
+      ctx.lineWidth=.022*s;ctx.stroke();continue;
+    }
+    if (arcEyes || wink || blink > 0.8) {
       ctx.beginPath();
       if (expr === 'sad' && !wink) ctx.arc(x, y - ry * 0.6, rx * 1.1, Math.PI * 0.15, Math.PI * 0.85);
-      else if (blink > 0.6 && !arcEyes && !wink) { ctx.moveTo(x - rx, y); ctx.lineTo(x + rx, y); }
+      else if (blink > 0.8 && !arcEyes && !wink) { ctx.moveTo(x - rx, y); ctx.lineTo(x + rx, y); }
       else ctx.arc(x, y + ry * 0.5, rx * 1.1, Math.PI * 1.15, Math.PI * 1.85);
       ctx.stroke();
       continue;
@@ -94,19 +116,19 @@ export function drawDefaultFace(ctx: CanvasRenderingContext2D, s: number, style:
   }
 
   // mouth
-  const my = 0.62 * s;
+  const my = 0.635 * s;
   ctx.strokeStyle = INK;
   ctx.fillStyle = INK;
   ctx.lineWidth = 0.032 * s;
   ctx.beginPath();
   if (expr === 'happy') {
-    ctx.moveTo(cx - 0.09 * s, my - 0.01 * s);
-    ctx.quadraticCurveTo(cx, my + 0.13 * s, cx + 0.09 * s, my - 0.01 * s);
+    ctx.moveTo(cx - 0.115 * s, my - 0.01 * s);
+    ctx.quadraticCurveTo(cx, my + 0.177 * s, cx + 0.115 * s, my - 0.01 * s);
     ctx.closePath();
     ctx.fill();
     ctx.fillStyle = '#ff6b8f';
     ctx.beginPath();
-    ctx.ellipse(cx, my + 0.055 * s, 0.035 * s, 0.02 * s, 0, 0, Math.PI * 2);
+    ctx.ellipse(cx, my + 0.063 * s, 0.049 * s, 0.022 * s, 0, 0, Math.PI * 2);
     ctx.fill();
   } else if (expr === 'shock') {
     ctx.ellipse(cx, my + 0.03 * s, 0.04 * s, 0.055 * s, 0, 0, Math.PI * 2);
@@ -119,7 +141,7 @@ export function drawDefaultFace(ctx: CanvasRenderingContext2D, s: number, style:
     ctx.moveTo(cx - 0.07 * s, my + 0.05 * s);
     ctx.quadraticCurveTo(cx, my - 0.02 * s, cx + 0.07 * s, my + 0.05 * s);
     ctx.stroke();
-  } else if (expr === 'nervous') {
+  } else if (expr === 'nervous' || expr === 'dizzy') {
     ctx.moveTo(cx - 0.08 * s, my + 0.02 * s);
     for (let i = 1; i <= 4; i++) ctx.lineTo(cx - 0.08 * s + i * 0.04 * s, my + 0.02 * s + (i % 2 ? -0.02 : 0.02) * s);
     ctx.stroke();

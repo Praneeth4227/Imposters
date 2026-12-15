@@ -1,7 +1,7 @@
 import { settingsStore } from './store';
 
 /** All sound is synthesised with WebAudio — no audio files to download, works offline. */
-type Sfx = 'click' | 'pop' | 'join' | 'ready' | 'start' | 'tick' | 'reveal' | 'clue' | 'vote' | 'win' | 'lose' | 'error' | 'turn';
+type Sfx = 'click' | 'pop' | 'join' | 'ready' | 'start' | 'tick' | 'reveal' | 'clue' | 'vote' | 'win' | 'lose' | 'error' | 'turn' | 'ballot' | 'snap' | 'sting' | 'crank' | 'boing' | 'bonk';
 
 class Sound {
   private ctx: AudioContext | null = null;
@@ -76,11 +76,42 @@ class Sound {
     src.start(t0);
   }
 
+  suspense(on: boolean) {
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime;
+    const g = this.musicBus.gain;
+    g.cancelScheduledValues(t);
+    g.setTargetAtTime(on ? 0 : settingsStore.get().music ? .16 : 0,t,.08);
+    if (!on || !settingsStore.get().sfx) return;
+    // A double thump under each ballot, accelerating into the pause.
+    for (const at of [0,.93,1.8,2.65,3.6,4.55,5.5,6.38,6.9,7.42]) {
+      this.tone(123,.31,{at:t+at,type:'sine',vol:.37,to:40});
+      this.tone(98,.22,{at:t+at+.16,type:'sine',vol:.23,to:54});
+    }
+  }
+
   play(name: Sfx) {
     if (!this.ctx || !settingsStore.get().sfx) return;
     const now = this.ctx.currentTime;
     const seq = (notes: number[], step: number, dur: number, type: OscillatorType = 'triangle', vol = 0.18) => notes.forEach((n, i) => this.tone(n, dur, { at: now + i * step, type, vol }));
     switch (name) {
+      case 'ballot':
+        this.noise(.1,.28,2300); this.tone(350,.18,{vol:.23,to:180});
+        this.tone(1080,.12,{at:now+.05,vol:.11,to:670}); break;
+      case 'snap': this.noise(.22,.4,1200); this.tone(160,.32,{vol:.32,to:52}); break;
+      case 'sting':
+        this.noise(.62,.29,4200);
+        seq([165,330,415,494,660],.058,.66,'triangle',.23); break;
+      case 'crank':
+        [0,.21,.37,.5,.6].forEach((d,i)=>this.tone(390-55*i,.11,{at:now+d,to:210-32*i,vol:.17})); break;
+      case 'boing':
+        this.tone(85,.48,{vol:.32,to:1200});
+        this.tone(128,.28,{vol:.18,to:750,type:'sine'});
+        this.noise(.42,.17,2700);
+        this.tone(1430,1.45,{at:now+.74,type:'sine',vol:.1,to:165}); break;
+      case 'bonk':
+        this.tone(270,.22,{vol:.29,to:51}); this.noise(.14,.2,980);
+        seq([1060,1550,1320],.12,.22,'sine',.13); break;
       case 'click': this.tone(620, 0.07, { to: 900, vol: 0.14 }); break;
       case 'pop': this.tone(280, 0.16, { to: 640, type: 'sine', vol: 0.22 }); break;
       case 'tick': this.tone(1100, 0.035, { type: 'square', vol: 0.05 }); break;

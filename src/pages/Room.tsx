@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { colorOf } from '../../shared/cosmetics';
 import { MAX_ONLINE_PLAYERS, MIN_PLAYERS, REVEAL_SECS, type PublicPlayer, type PublicState } from '../../shared/types';
+import { Verdict, useVerdict } from '../components/Verdict';
 import { PhasePill, RoleCard } from '../components/game';
 import { Btn, CamButton, ConnectWait, ColorDot, Icon, SoundButton, Timer, click, useCountdown } from '../components/ui';
 import { sound } from '../lib/audio';
@@ -17,7 +18,7 @@ import { mic, micStore, oneWord, speechSupported, voiceGate } from '../lib/voice
 import type { Anim } from '../three/Character';
 import type { ActorSpec, SceneSpec } from '../three/Stage';
 
-const EMOTES: [string, string, Anim][] = [['wave', 'Wave', 'wave'], ['dance', 'Dance', 'dance'], ['hmm', 'Hmm…', 'sus'], ['gasp', 'Gasp!', 'shock'], ['cheer', 'Cheer', 'celebrate']];
+const EMOTES: [string, string, Anim][] = [['wave', 'Wave', 'wave'], ['dance', 'Dance', 'dance'], ['spin', 'Spin', 'spin'], ['hmm', 'Hmm…', 'sus'], ['gasp', 'Gasp!', 'shock'], ['cheer', 'Cheer', 'celebrate'], ['laugh','Laugh','laugh'], ['innocent','Who, me?', 'innocent'], ['palm','Facepalm','facepalm']];
 
 export function Room({ code }: { code: string }) {
   const ns = useStore(netStore);
@@ -28,7 +29,7 @@ export function Room({ code }: { code: string }) {
   const s = ns.state;
   const camOn = face.state === 'on';
   const [chatOpen, setChatOpen] = useState(false);
-  const [pointing, setPointing] = useState(false);
+  const show = useVerdict(s);
   /** the player whose words are open (tap a Guy) */
   const [sel, setSel] = useState<string | null>(null);
   const [micCheck, setMicCheck] = useState(false);
@@ -69,7 +70,7 @@ export function Room({ code }: { code: string }) {
     const off = net.on((m) => {
       if (m.t !== 'emote') return;
       const e = EMOTES.find((x) => x[0] === m.kind);
-      if (e) { getStage()?.react(m.from, e[2], 2); sound.play('pop'); }
+      if (e) { getStage()?.react(m.from, e[2], e[2] === 'spin' ? .83 : 2); sound.play('pop'); }
     });
     return () => { off(); };
   }, []);
@@ -90,7 +91,7 @@ export function Room({ code }: { code: string }) {
         const inRound = me in r.deltas;
         const iAmImp = r.imposterIds.includes(me);
         const won = iAmImp ? !r.caughtIds.includes(me) : r.caught;
-        sound.play(!inRound || won ? 'win' : 'lose');
+
         if (inRound && p.phase) {
           const name = (id: string) => s.players.find((x) => x.id === id)?.name ?? 'Someone';
           recordGame({
@@ -113,18 +114,14 @@ export function Room({ code }: { code: string }) {
     prev.current = { phase: s.phase, round: s.round, turn, count: s.players.length };
   }, [s]);
 
-  // results choreography: everyone points at who they voted for, then the party (or the sulk) starts
-  const resultKey = s?.phase === 'results' && !s.matchOver ? s.round : 0;
+  const resultKey = s?.phase === 'results' && !s.matchOver && !show.enabled ? s.round : 0;
   useEffect(() => {
-    if (!resultKey) { setPointing(false); return; }
-    setPointing(true);
-    const t = setTimeout(() => {
-      setPointing(false);
-      const r = netStore.get().state?.result;
-      if (r) getStage()?.confetti(r.caught ? undefined : r.imposterIds.find((id) => !r.caughtIds.includes(id)));
-    }, 2600);
-    return () => clearTimeout(t);
-  }, [resultKey]);
+    if (!resultKey || !s?.result) return;
+    const r=s.result;
+    const won=r.imposterIds.includes(s.you.id)?!r.caughtIds.includes(s.you.id):r.caught;
+    sound.play(!(s.you.id in r.deltas)||won?'win':'lose');
+    getStage()?.confetti(r.caught ? undefined : r.imposterIds.find(id=>!r.caughtIds.includes(id)));
+  },[resultKey]);
 
   const [stageBox, setStageBox] = useState<{top: number; bottom: number}>();
   // big rooms (and phones from 4 players) stand in rows framed inside the free play area
@@ -139,14 +136,16 @@ export function Room({ code }: { code: string }) {
       const height = hud.getBoundingClientRect().height;
       if (!height) return;
       const top = (header.getBoundingClientRect().bottom + 10) / height;
-      const bottom = (dock.getBoundingClientRect().top - 46) / height;
+      // Allow for the two-line clue bubbles on portrait screens.
+      const reserve = window.innerWidth <= 760 && hud.getAttribute('data-phase') === 'clues' ? 74 : 46;
+      const bottom = (dock.getBoundingClientRect().top - reserve) / height;
       setStageBox(prev => prev?.top === top && prev.bottom === bottom ? prev : { top, bottom });
     };
     const observer = new ResizeObserver(measure);
     for (const el of [hud, header, dock]) observer.observe(el);
     measure();
     return () => observer.disconnect();
-  }, [hasRows]);
+  }, [hasRows, s?.phase, show.enabled]);
 
   const scene = useMemo<SceneSpec>(() => {
     if (!s) return { mode: 'ring', actors: [] };
@@ -183,9 +182,12 @@ export function Room({ code }: { code: string }) {
       else if (s.phase === 'voting') { anim = p.voted ? 'idle' : 'think'; if (p.voted) { tag = 'VOTED'; tagKind = 'good'; } }
       else if (s.phase === 'results' && r && p.active) {
         const imp = r.imposterIds.includes(p.id);
-        if (pointing && r.votes[p.id]) anim = 'point';
+        if (show.enabled && !show.revealed) {
+          anim=show.pointed && r.votes[p.id] ? 'point' : (['think','sus','nervous','think'] as const)[i%4];
+          if (show.count && show.votes[show.count-1]?.[1]===p.id) anim='shock';
+        }
         else anim = imp ? (r.caughtIds.includes(p.id) ? 'defeat' : 'celebrate') : r.caught ? 'celebrate' : 'shock';
-        if (imp) { tag = 'IMPOSTER'; tagKind = 'pink'; }
+        if (imp && !show.enabled) { tag = 'IMPOSTER'; tagKind = 'pink'; }
       }
       const rank = 1 + s.players.filter(other => other.score > p.score).length;
       if (s.matchOver) {
@@ -193,24 +195,33 @@ export function Room({ code }: { code: string }) {
         anim = rank === 1 ? 'celebrate' : rank <= 3 ? 'dance' : 'idle';
       }
       const stream = faces[p.id];
+      const tally = show.votes.slice(0,show.count).filter(([,target])=>p.id===target).length;
       return {
         rank: s.matchOver ? rank : undefined, id: p.id, look: p.look, name: me ? `${p.name} (you)` : p.name, tag, tagKind, anim,
-        bubble: s.phase === 'clues' || s.phase === 'discussion' || s.phase === 'voting' ? wordsOf(p.id) : s.phase === 'results' && rank <= 3 ? `#${rank}\u00a0·\u00a0${p.score}\u00a0pts` : null,
+        bubble: show.enabled ? (tally && !show.pause && !show.revealed ? tally+' vote'+(tally!==1?'s':'') : null) : s.phase === 'clues' || s.phase === 'discussion' || s.phase === 'voting' ? wordsOf(p.id) : s.phase === 'results' && rank <= 3 ? `#${rank}\u00a0·\u00a0${p.score}\u00a0pts` : null,
         face: me ? (camOn ? 'local' : null) : p.camOn && stream && !moderation.blocked.includes(p.id) ? stream : null,
-        dim: !p.connected, glow: s.matchOver ? rank === 1 : p.id === turnId || (s.phase === 'results' && !!r?.imposterIds.includes(p.id)),
-        faceTo: !s.matchOver && s.phase === 'results' && pointing && r ? r.votes[p.id] ?? null : null,
+        dim: !p.connected, glow: show.enabled ? (show.count>0 && !show.pause && show.votes[show.count-1]?.[1]===p.id) : s.matchOver ? rank === 1 : p.id === turnId || (s.phase === 'results' && !!r?.imposterIds.includes(p.id)),
+        faceTo: !s.matchOver && s.phase === 'results' && show.pointed && r ? r.votes[p.id] ?? null : null,
       };
     });
+    if(show.enabled && r) return {
+      mode:'ring',actors,namesBelow:true,
+      shot:{start:show.start,subject:r.imposterId,caught:r.caught,lit:show.count && !show.pause && !show.revealed ? show.votes[show.count-1]?.[1] : undefined},
+      frame:{wide:[.5,.495],tall:[.5,.46]},
+      box:window.innerWidth<=760?{top:.17,bottom:.72}:undefined,
+      wideZoom:1.02,
+    };
     return {
-      mode: 'ring', actors, box: hasRows ? stageBox : undefined, namesBelow: true, focus: s.matchOver ? null : turnId ?? (s.phase === 'results' && !pointing ? r?.imposterId : null),
+      mode: 'ring', actors, voting:s.phase==='voting', box: hasRows ? stageBox : undefined, namesBelow: true, focus: s.matchOver ? null : turnId ?? (s.phase === 'results' ? r?.imposterId : null),
+      wideZoom: s.phase === 'results' && shown.length <= 5 ? (s.matchOver ? 1.1 : 1.18) : undefined,
       // on tall (phone) screens the Guys stand lower while words are in play, so the word bubbles clear the top bar
       // (phones put 4+ players in two rows, which need to sit a bit lower to clear the top bar)
-      frame: s.matchOver ? { wide: [0.5, 0.38], tall: [0.5, 0.48] } : s.phase === 'results' ? { wide: [0.5, 0.27], tall: [0.5, 0.46] } : s.phase === 'clues' || s.phase === 'discussion' || s.phase === 'voting' ? { wide: [0.5, 0.42], tall: [0.5, s.phase === 'voting' ? 0.48 : 0.40] } : { wide: [0.5, 0.39], tall: [0.5, 0.4 + rowsDrop] },
+      frame: s.matchOver ? { wide: [0.5, 0.40], tall: [0.5, 0.48] } : s.phase === 'results' ? { wide: [0.5, 0.34], tall: [0.5, 0.46] } : s.phase === 'clues' || s.phase === 'discussion' || s.phase === 'voting' ? { wide: [0.5, 0.375], tall: [0.5, s.phase === 'voting' ? 0.48 : 0.40] } : { wide: [0.5, 0.37], tall: [0.5, 0.4 + rowsDrop] },
       // tap a Guy: see their words, fix your own, or (while voting) vote for them
       // in the lobby and between games this opens the player card (mute, block, report, remove)
       onTap: (id) => { const p = s.players.find((x) => x.id === id); if (p && (p.active || s.phase === 'lobby' || s.phase === 'results')) setSel(id); },
     };
-  }, [s, faces, camOn, pointing, hasRows, stageBox, moderation]);
+  }, [s, faces, camOn, show.enabled, show.start, show.pointed, show.count, show.revealed, show.pause, hasRows, stageBox, moderation]);
   useScene(scene);
 
   const left = useCountdown(s?.deadline ?? null, ns.skew);
@@ -231,6 +242,7 @@ export function Room({ code }: { code: string }) {
     return <div className="split" style={{ justifyContent: 'center' }}><div className="panel glass col center" style={{ minWidth: 240 }}><div className="spinner" /><ConnectWait text={`Joining room ${code}…`} /></div></div>;
   }
 
+  if (show.enabled) return <Verdict s={s} v={show} />;
   const me = s.players.find((p) => p.id === s.you.id)!;
   const isHost = s.hostId === s.you.id;
   const name = (id: string) => s.players.find((p) => p.id === id)?.name ?? '—';

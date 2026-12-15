@@ -42,7 +42,7 @@ export function Characters() {
 
   return (
     <div className="custom">
-      <div className="chip ghost hint-drag pe">Drag your Guy to spin it · tap for a hop</div>
+      <div className="chip ghost hint-drag pe">Drag to turn · Tap for a trick</div>
       <div className="side">
         <div className="panel glass">
           <div className="row">
