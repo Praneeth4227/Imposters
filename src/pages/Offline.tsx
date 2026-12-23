@@ -9,6 +9,7 @@ import { sound } from '../lib/audio';
 import { navigate } from '../lib/router';
 import { getStage, useScene } from '../lib/stage';
 import { profileStore, recordGame, toast, useStore } from '../lib/store';
+import { shareResultCard } from '../lib/shareCard';
 import type { Anim } from '../three/Character';
 import type { ActorSpec, SceneSpec } from '../three/Stage';
 
@@ -329,9 +330,14 @@ export function Offline() {
           <span className="grow"><Btn color="pink" block id="offline-next" onClick={startRound}>Next round</Btn></span>
           <Btn onClick={() => setStep({ k: 'setup' })}>Change players</Btn>
           <Btn size="small" onClick={() => {
-            const msg = `We just played Imposter Guys! ${r.caught ? 'The crew caught the imposter!' : 'The imposter slipped away!'} Play free at ${location.origin}/`;
-            if (navigator.share) void navigator.share({ title: 'IMPOSTER GUYS', text: msg, url: `${location.origin}/` }).catch(() => {});
-            else void navigator.clipboard.writeText(msg).then(() => toast('Result copied!', 'good')).catch(() => {});
+            void shareResultCard({
+              caught: r.caught,
+              headline: r.caught ? 'IMPOSTER CAUGHT!' : 'IMPOSTER ESCAPED!',
+              subline: `${byId(r.imposterId).name} was the Imposter · Round ${round.n}`,
+              mode: 'Offline',
+              category: round.category,
+              topPlayers: board.map((p) => ({ name: p.name, color: p.look.color, score: p.score })),
+            });
           }}>Share result</Btn>
         </div>
       </div></div>

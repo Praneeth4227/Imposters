@@ -15,6 +15,7 @@ import { REPORT_REASONS } from '../../shared/validate';
 import { WORD_CATEGORIES } from '../../shared/words';
 import { getStage, useScene } from '../lib/stage';
 import { recordGame, settingsStore, toast, useStore } from '../lib/store';
+import { shareResultCard } from '../lib/shareCard';
 import { mic, micStore, oneWord, speechSupported, voiceGate } from '../lib/voice';
 import type { Anim } from '../three/Character';
 import type { ActorSpec, SceneSpec } from '../three/Stage';
@@ -826,12 +827,24 @@ function ResultsPanel({ s, isHost, name, known, final, onRules }: { s: PublicSta
   const champs = board.filter((p) => p.score === board[0].score);
   const shareResult = () => {
     const meImp = r.imposterIds.includes(s.you.id);
-    const text = meImp
-      ? (r.caughtIds.includes(s.you.id) ? 'I got caught as the Imposter in Imposter Guys!' : 'I escaped as the Imposter in Imposter Guys!')
-      : (r.caught ? 'We caught the Imposter in Imposter Guys!' : 'The Imposter slipped away in Imposter Guys!');
-    const shareMsg = `${text} Play free at ${location.origin}/`;
-    if (navigator.share) void navigator.share({ title: 'IMPOSTER GUYS', text: shareMsg, url: `${location.origin}/` }).catch(() => {});
-    else void navigator.clipboard.writeText(shareMsg).then(() => toast('Result copied!', 'good')).catch(() => {});
+    const headline = final
+      ? `${champs.map((p) => p.name).join(' & ')} WIN!`
+      : meImp
+        ? (r.caughtIds.includes(s.you.id) ? 'BUSTED!' : 'I ESCAPED!')
+        : (r.caught ? 'IMPOSTER CAUGHT!' : 'IMPOSTER ESCAPED!');
+    const subline = final
+      ? `Champion after ${s.game} game${s.game === 1 ? '' : 's'}`
+      : meImp
+        ? (r.caughtIds.includes(s.you.id) ? `Caught as the Imposter · Game ${s.game}` : `Bluffed the crew · Game ${s.game}`)
+        : (r.caught ? `The crew wins! · Game ${s.game}` : `The imposter slipped away · Game ${s.game}`);
+    void shareResultCard({
+      caught: final ? true : r.caught,
+      headline,
+      subline,
+      mode: 'Online',
+      category: s.category,
+      topPlayers: board.map((p) => ({ name: p.name, color: p.look.color, score: p.score })),
+    });
   };
   return (
     <>
