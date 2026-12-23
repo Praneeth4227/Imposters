@@ -592,7 +592,10 @@ export class Room {
       const idxSnap = this.turnIndex;
       const cluesSoFar = this.clues.map((c) => ({ name: this.get(c.playerId)?.name ?? 'Someone', text: c.text }));
       const role: 'crew' | 'imposter' = this.imposters.has(current.id) ? 'imposter' : 'crew';
-      const delay = (role === 'imposter' ? 2200 : 1400) + Math.random() * 2000;
+      // Situational timing: Crew bots answer fast when clues are fresh; Imposter bots think slightly longer when deducing from Round 1 clues
+      const delay = role === 'crew'
+        ? (cluesSoFar.length <= 2 ? 600 + Math.random() * 700 : 1000 + Math.random() * 1100)
+        : (cluesSoFar.length === 0 ? 800 + Math.random() * 700 : 1500 + Math.random() * 1600);
       this.scheduleBot(delay, () => {
         void generateBotClue({
           botName: current.name,
@@ -674,11 +677,18 @@ export class Room {
     this.votes.clear();
     this.arm(this.settings.voteSecs * 1000, () => this.finish());
     const active = this.roundPlayers();
+    const hasObviousSus = this.clues.some((c) => c.text === '…' || c.text.length < 3);
     for (const bot of active) {
       if (!bot.isBot) continue;
-      this.scheduleBot(1400 + Math.random() * 2800, () => {
+      const role: 'crew' | 'imposter' = this.imposters.has(bot.id) ? 'imposter' : 'crew';
+      // Situational acting: vote ASAP if someone gave an obvious blunder, otherwise act like they're weighing options
+      const voteDelay = role === 'crew' && hasObviousSus
+        ? 500 + Math.random() * 700
+        : role === 'imposter'
+          ? 1800 + Math.random() * 2200
+          : 1200 + Math.random() * 2200;
+      this.scheduleBot(voteDelay, () => {
         if (this.closed || this.phase !== 'voting' || this.votes.has(bot.id)) return;
-        const role: 'crew' | 'imposter' = this.imposters.has(bot.id) ? 'imposter' : 'crew';
         const candidates = active
           .filter((p) => p.id !== bot.id)
           .map((p) => ({

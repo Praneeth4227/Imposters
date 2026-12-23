@@ -158,8 +158,10 @@ export async function generateBotClue(ctx: BotClueCtx): Promise<string> {
   const history = ctx.cluesSoFar.map((c) => `${c.name}: "${c.text}"`).join(', ') || 'none yet';
 
   const prompt = ctx.role === 'crew'
-    ? `You are playing a social deduction word game as "${ctx.botName}". The secret word is "${ctx.word}" (category: ${ctx.category}). Clues said so far: ${history}. Reply with ONLY ONE casual lowercase word (no spaces, no punctuation, do not say "${ctx.word}" or repeat earlier clues) that hints at the word without making it too obvious to the imposter.`
-    : `You are the IMPOSTER in a social deduction word game as "${ctx.botName}". You do NOT know the secret word — you only know the category is "${ctx.category}". Clues said so far: ${history}. Blend in! Reply with ONLY ONE casual lowercase word (no spaces, no punctuation, do not repeat earlier clues) that fits the category and earlier clues.`;
+    ? `You are playing a social deduction word game as "${ctx.botName}". The secret word is "${ctx.word}" (category: ${ctx.category}). Clues said so far: ${history}. Reply with ONLY ONE casual lowercase word (no spaces, no punctuation, do not say "${ctx.word}" or repeat earlier clues) that clearly relates to "${ctx.word}" without making it too obvious.`
+    : ctx.cluesSoFar.length === 0
+      ? `You are the IMPOSTER in a social deduction word game as "${ctx.botName}". You are going FIRST — nobody has given a clue yet, and you only know the category is "${ctx.category}". Reply with ONLY ONE safe, common lowercase word (no spaces, no punctuation) that fits the "${ctx.category}" category broadly.`
+      : `You are the IMPOSTER in a social deduction word game as "${ctx.botName}". You do NOT know the secret word — you only know the category is "${ctx.category}". Look closely at the clues others gave: ${history}. Deduce what the secret word probably is from those clues, and reply with ONLY ONE casual lowercase word (no spaces, no punctuation, do not repeat earlier clues) that is closely related to their clues so you blend in completely!`;
 
   const ai = await callFreeLLM(prompt);
   if (ai) {
@@ -175,10 +177,14 @@ export async function generateBotClue(ctx: BotClueCtx): Promise<string> {
     const assoc = await fetchAssociations(ctx.word);
     pool.push(...assoc.slice(1, 20), ...assoc.slice(0, 2));
   } else {
-    const anchor = ctx.cluesSoFar[0]?.text;
-    if (anchor && anchor !== '…') {
-      const echo = await fetchAssociations(anchor);
-      pool.push(...echo.slice(0, 12));
+    // Imposter fallback: intersect associations of multiple Round 1/earlier clues to find a near word!
+    const anchors = ctx.cluesSoFar.map((c) => c.text).filter((t) => t && t !== '…').slice(0, 3);
+    if (anchors.length) {
+      const lists = await Promise.all(anchors.map((a) => fetchAssociations(a)));
+      const counts = new Map<string, number>();
+      for (const list of lists) for (const w of list) counts.set(w, (counts.get(w) ?? 0) + 1);
+      const ranked = [...counts.entries()].sort((a, b) => b[1] - a[1]).map(([w]) => w);
+      pool.push(...ranked.slice(0, 14));
     }
     pool.push(...(CATEGORY_BLUFFS[ctx.category] ?? []));
   }
