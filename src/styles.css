@@ -393,6 +393,7 @@ input.text.big-word { font-family: var(--display); font-size: 22px; font-weight:
   .home .bottom { gap: 16px !important; }
   .face-demo { position: static; grid-row: 4; align-items: stretch; max-width: none; text-align: center; margin-top: 16px; }
   .face-demo .btn { font-size: clamp(15px, 4.6vw, 18px); min-height: 52px; }
+  .home-legal { position: static; grid-row: 5; justify-self: center; margin-top: 10px; }
   /* on phones the buttons say enough: keep the 3D crew in view */
   .face-demo .note:not(.live) { display: none; }
   .grid.c2, .grid.c3 { grid-template-columns: 1fr; }
