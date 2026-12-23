@@ -180,13 +180,13 @@ export function Room({ code }: { code: string }) {
       else if (s.phase !== 'lobby' && !p.active) { tag = 'NEXT GAME'; tagKind = 'muted'; }
       else if (s.phase === 'lobby') {
         if (p.id === s.hostId) tag = 'HOST';
-        else if (p.isBot) { tag = '🤖 AI BOT'; tagKind = 'muted'; }
+        else if (p.isBot) { tag = '🤖'; tagKind = 'muted'; }
         else if (p.ready) { tag = 'READY'; tagKind = 'good'; }
         if (p.ready && p.id !== s.hostId) anim = 'dance';
       } else if (s.phase === 'reveal') anim = 'think';
-      else if (s.phase === 'clues') { anim = p.id === turnId ? 'talk' : 'idle'; if (p.id === turnId) { tag = p.isBot ? '🤖 AI BOT' : 'SPEAKING'; tagKind = 'pink'; } }
-      else if (s.phase === 'discussion') { anim = (['sus', 'think', 'nervous'] as const)[i % 3]; if (p.isBot) { tag = '🤖 AI BOT'; tagKind = 'muted'; } }
-      else if (s.phase === 'voting') { anim = p.voted ? 'idle' : 'think'; if (p.voted) { tag = 'VOTED'; tagKind = 'good'; } else if (p.isBot) { tag = '🤖 AI BOT'; tagKind = 'muted'; } }
+      else if (s.phase === 'clues') { anim = p.id === turnId ? 'talk' : 'idle'; if (p.id === turnId) { tag = 'SPEAKING'; tagKind = 'pink'; } }
+      else if (s.phase === 'discussion') { anim = (['sus', 'think', 'nervous'] as const)[i % 3]; }
+      else if (s.phase === 'voting') { anim = p.voted ? 'idle' : 'think'; if (p.voted) { tag = 'VOTED'; tagKind = 'good'; } }
       else if (s.phase === 'results' && r && p.active) {
         const imp = r.imposterIds.includes(p.id);
         if (show.enabled && !show.revealed) {
@@ -194,12 +194,11 @@ export function Room({ code }: { code: string }) {
           if (show.count && show.votes[show.count-1]?.[1]===p.id) anim='shock';
         }
         else anim = imp ? (r.caughtIds.includes(p.id) ? 'defeat' : 'celebrate') : r.caught ? 'celebrate' : 'shock';
-        if (imp && !show.enabled) { tag = p.isBot ? '🤖 IMPOSTER' : 'IMPOSTER'; tagKind = 'pink'; }
-        else if (p.isBot && !show.enabled) { tag = '🤖 AI BOT'; tagKind = 'muted'; }
+        if (imp && !show.enabled) { tag = 'IMPOSTER'; tagKind = 'pink'; }
       }
       const rank = 1 + s.players.filter(other => other.score > p.score).length;
       if (s.matchOver) {
-        tag = p.isBot ? '🤖 AI BOT' : undefined;
+        tag = undefined;
         anim = rank === 1 ? 'celebrate' : rank <= 3 ? 'dance' : 'idle';
       }
       const stream = faces[p.id];
@@ -558,7 +557,7 @@ function LobbyPanel({ s, me, isHost, onMicCheck, onRules }: { s: PublicState; me
           {isHost && (
             <div className="row wrap" style={{ gap: 6 }}>
               {s.players.filter((p) => p.isBot).map((b) => (
-                <button key={b.id} type="button" className="chip" title={`Remove ${b.name}`} onClick={() => { click(); net.send({ t: 'removeBot', id: b.id }); }}>🤖 AI BOT · {b.name} ×</button>
+                <button key={b.id} type="button" className="chip" title={`Remove ${b.name}`} onClick={() => { click(); net.send({ t: 'removeBot', id: b.id }); }}>🤖 {b.name} ×</button>
               ))}
             </div>
           )}
@@ -821,7 +820,7 @@ function VotePanel({ s }: { s: PublicState }) {
           <button key={p.id} className={`vote-btn${voted === p.id ? ' on' : ''}`} disabled={!!voted} data-vote={p.name}
             onClick={() => { sound.play('vote'); net.send({ t: 'vote', target: p.id }); }}>
             <ColorDot hex={colorOf(p.look.color).hex} />
-            <span>{p.isBot ? `🤖 ${p.name}` : p.name}{p.isBot && <small className="chip" style={{ fontSize: 10, padding: '1px 5px', marginLeft: 4 }}>AI BOT</small>}<small>{s.clues.filter((c) => c.playerId === p.id).map((c) => c.text).join(' · ')}</small></span>
+            <span>{p.isBot ? `🤖 ${p.name}` : p.name}<small>{s.clues.filter((c) => c.playerId === p.id).map((c) => c.text).join(' · ')}</small></span>
           </button>
         ))}
       </div>
@@ -896,7 +895,7 @@ function ResultsPanel({ s, isHost, name, known, final, onRules }: { s: PublicSta
         {board.map((p) => (
           <div className="li" key={p.id} style={{ padding: '5px 12px', gap: 8 }}>
             <span className={`rank r${board.findIndex((other) => other.score === p.score) + 1}`} style={{ width: 28, height: 28, fontSize: 14 }}>{board.findIndex((other) => other.score === p.score) + 1}</span><ColorDot hex={colorOf(p.look.color).hex} />
-            <span className="grow">{p.name}{p.isBot ? ' 🤖' : ''}</span>{!final && (r.deltas[p.id] ?? 0) > 0 && <span className="delta">+{r.deltas[p.id]}</span>}<span className="pts">{p.score}</span>
+            <span className="grow">{p.isBot ? `🤖 ${p.name}` : p.name}</span>{!final && (r.deltas[p.id] ?? 0) > 0 && <span className="delta">+{r.deltas[p.id]}</span>}<span className="pts">{p.score}</span>
           </div>
         ))}
       </div>

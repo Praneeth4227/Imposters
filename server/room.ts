@@ -630,10 +630,13 @@ export class Room {
       const cluesSoFar = this.clues.map((c) => ({ name: this.get(c.playerId)?.name ?? 'Someone', text: c.text }));
       const role: 'crew' | 'imposter' = this.imposters.has(current.id) ? 'imposter' : 'crew';
       current.botState = 'thinking';
-      // Situational timing: Crew bots answer fast when clues are fresh; Imposter bots think slightly longer when deducing from Round 1 clues
-      const delay = role === 'crew'
-        ? (cluesSoFar.length <= 2 ? 600 + Math.random() * 700 : 1000 + Math.random() * 1100)
-        : (cluesSoFar.length === 0 ? 800 + Math.random() * 700 : 1500 + Math.random() * 1600);
+      // Human pacing: 4-9s normal thinking delay (occasionally ~2s quick or ~12s deep think)
+      const r = Math.random();
+      const delay = r < 0.12
+        ? 2000 + Math.random() * 600
+        : r > 0.88
+          ? 10500 + Math.random() * 1800
+          : 4000 + Math.random() * 5000;
       this.scheduleBot(delay, () => {
         void generateBotClue({
           botName: current.name,
@@ -651,7 +654,7 @@ export class Room {
           this.submitClue(current.id, safeClue, false);
         });
       });
-    }
+    });
     this.broadcast();
   }
 
@@ -692,11 +695,18 @@ export class Room {
     const gen = this.botGen;
     const bots = this.roundPlayers().filter((m) => m.isBot);
     const clueList = this.clues.map((c) => ({ name: this.get(c.playerId)?.name ?? 'Someone', text: c.text }));
-    bots.forEach((bot, i) => {
-      if (i > 2 && Math.random() < 0.5) return; // keep chat natural, not spammy
-      bot.botState = 'typing';
-      this.scheduleBot(1600 + i * 1800 + Math.random() * 1600, () => {
+    const maxDiscussMs = Math.max(6000, this.settings.discussSecs * 1000 - 2000);
+    let chatSlot = 0;
+    for (const bot of bots) {
+      // Some bots stay silent each game (quiet bots more often)
+      const silentChance = bot.personality === 'quiet' ? 0.6 : 0.3;
+      if (Math.random() < silentChance) continue;
+      const delay = Math.min(maxDiscussMs, 5000 + chatSlot * (5000 + Math.random() * 4500) + Math.random() * 2500);
+      chatSlot++;
+      this.scheduleBot(delay, () => {
         if (this.closed || this.botGen !== gen || this.phase !== 'discussion') return;
+        bot.botState = 'typing';
+        this.broadcast();
         const role: 'crew' | 'imposter' = this.imposters.has(bot.id) ? 'imposter' : 'crew';
         void generateBotChat({
           botName: bot.name,
@@ -715,7 +725,7 @@ export class Room {
           this.broadcast();
         });
       });
-    });
+    }
     this.broadcast();
   }
 
@@ -728,17 +738,14 @@ export class Room {
     this.arm(this.settings.voteSecs * 1000, () => this.finish());
     const gen = this.botGen;
     const active = this.roundPlayers();
-    const hasObviousSus = this.clues.some((c) => c.text === '…' || c.text.length < 3);
-    for (const bot of active) {
-      if (!bot.isBot) continue;
+    const maxVoteMs = Math.max(9000, this.settings.voteSecs * 1000 - 2000);
+    const bots = shuffle(active.filter((p) => p.isBot));
+    bots.forEach((bot, idx) => {
       bot.botState = 'thinking';
       const role: 'crew' | 'imposter' = this.imposters.has(bot.id) ? 'imposter' : 'crew';
-      // Situational acting: vote ASAP if someone gave an obvious blunder, otherwise act like they're weighing options
-      const voteDelay = role === 'crew' && hasObviousSus
-        ? 500 + Math.random() * 700
-        : role === 'imposter'
-          ? 1800 + Math.random() * 2200
-          : 1200 + Math.random() * 2200;
+      // Spread bot votes across 8-25s, one envelope at a time, so humans aren't outpaced
+      const rawDelay = 8000 + idx * 2400 + Math.random() * 5500;
+      const voteDelay = Math.min(maxVoteMs, Math.min(25000, rawDelay));
       this.scheduleBot(voteDelay, () => {
         if (this.closed || this.botGen !== gen || this.phase !== 'voting' || this.votes.has(bot.id)) return;
         const candidates = active
@@ -769,7 +776,7 @@ export class Room {
           this.castVote(bot, res.targetId);
         });
       });
-    }
+    });
     this.broadcast();
   }
 

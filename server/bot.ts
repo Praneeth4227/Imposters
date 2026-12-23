@@ -118,22 +118,39 @@ const CATEGORY_BLUFFS: Record<string, string[]> = {
   Countries: ['flight', 'map', 'travel', 'flag', 'trip', 'coast', 'summer', 'visit', 'border', 'city'],
   Landmarks: ['camera', 'crowd', 'famous', 'trip', 'view', 'stone', 'skyline', 'old', 'tall', 'tour'],
   Things: ['pocket', 'table', 'drawer', 'handy', 'store', 'gift', 'daily', 'shelf', 'bag', 'desk'],
-  Tech: ['screen', 'charge', 'battery', 'desk', 'update', 'wifi', 'click', 'pocket', 'night', 'work'],
-  Clothes: ['closet', 'mirror', 'winter', 'comfy', 'wear', 'outfit', 'laundry', 'pocket', 'shop', 'fit'],
+  Tech: ['charge', 'battery', 'desk', 'update', 'wifi', 'click', 'pocket', 'night', 'work', 'glare'],
+  Clothes: ['closet', 'mirror', 'winter', 'comfy', 'outfit', 'laundry', 'pocket', 'shop', 'fit', 'fold'],
   Activities: ['weekend', 'friends', 'outside', 'laugh', 'evening', 'energy', 'fun', 'group', 'park', 'music'],
-  Sports: ['team', 'match', 'crowd', 'sweat', 'coach', 'field', 'score', 'trophy', 'win', 'whistle'],
+  Sports: ['team', 'crowd', 'sweat', 'coach', 'field', 'trophy', 'whistle', 'practice', 'sunday', 'rival'],
   Jobs: ['office', 'morning', 'busy', 'shift', 'uniform', 'team', 'help', 'work', 'desk', 'coffee'],
-  Nature: ['outside', 'breeze', 'trail', 'green', 'sky', 'calm', 'sunlight', 'quiet', 'earth', 'view'],
+  Nature: ['outside', 'breeze', 'trail', 'green', 'calm', 'sunlight', 'quiet', 'earth', 'view', 'camp'],
   'Party Time': ['music', 'friends', 'night', 'loud', 'cake', 'dance', 'lights', 'cheers', 'invite', 'fun'],
-  Vehicles: ['road', 'traffic', 'trip', 'drive', 'seat', 'wheels', 'fast', 'station', 'late', 'horn'],
+  Vehicles: ['journey', 'window', 'ticket', 'late', 'suitcase', 'map', 'rush', 'fare', 'mirror', 'depart'],
   'At Home': ['cozy', 'morning', 'family', 'room', 'floor', 'window', 'clean', 'couch', 'night', 'door'],
   School: ['morning', 'desk', 'bell', 'study', 'bag', 'quiz', 'hallway', 'notes', 'break', 'exam'],
   Body: ['mirror', 'move', 'doctor', 'health', 'pain', 'sleep', 'run', 'hand', 'strong', 'breathe'],
   Music: ['stage', 'loud', 'band', 'rhythm', 'listen', 'song', 'beat', 'crowd', 'night', 'dance'],
   Fantasy: ['story', 'magic', 'dream', 'movie', 'child', 'castle', 'night', 'legend', 'book', 'wonder'],
   Feelings: ['heart', 'face', 'moment', 'smile', 'quiet', 'mood', 'mind', 'tears', 'sudden', 'deep'],
-  Weather: ['jacket', 'outside', 'sky', 'cloud', 'wind', 'storm', 'season', 'cold', 'umbrella', 'morning'],
-  Space: ['night', 'dark', 'star', 'sky', 'far', 'science', 'quiet', 'earth', 'dream', 'moon'],
+  Weather: ['jacket', 'outside', 'cloud', 'wind', 'storm', 'season', 'cold', 'umbrella', 'morning', 'cancel'],
+  Space: ['night', 'dark', 'far', 'science', 'quiet', 'earth', 'dream', 'moon', 'float', 'silent'],
+};
+
+/** Direct domain features/definitions to reject so clues stay indirect and thoughtful. */
+const DOMAIN_BLOCKLIST: Record<string, Set<string>> = {
+  Vehicles: new Set(['seat', 'road', 'wheels', 'wheel', 'traffic', 'station', 'horn', 'drive', 'engine', 'brake', 'highway', 'tire', 'tires', 'steering', 'pedal', 'vehicle']),
+  Food: new Set(['eat', 'eating', 'taste', 'bite', 'chew', 'swallow', 'food', 'dish', 'meal']),
+  Fruits: new Set(['fruit', 'eat', 'eating', 'taste', 'peel', 'seed', 'seeds', 'juice']),
+  Drinks: new Set(['drink', 'drinking', 'liquid', 'sip', 'beverage']),
+  Animals: new Set(['fur', 'tail', 'paws', 'legs', 'ears', 'eyes', 'animal', 'claws', 'wings', 'wild']),
+  Pets: new Set(['pet', 'fur', 'tail', 'paws', 'collar', 'leash', 'animal']),
+  Clothes: new Set(['wear', 'wearing', 'fabric', 'cloth', 'sleeve', 'collar', 'button', 'zipper', 'clothes']),
+  Music: new Set(['sound', 'hear', 'note', 'notes', 'instrument', 'music', 'audio']),
+  Tech: new Set(['screen', 'device', 'button', 'electronic', 'digital', 'wire', 'cable', 'tech']),
+  Sports: new Set(['ball', 'game', 'play', 'playing', 'score', 'point', 'win', 'match', 'sport']),
+  Weather: new Set(['sky', 'air', 'weather', 'climate', 'temperature', 'forecast']),
+  Space: new Set(['planet', 'star', 'galaxy', 'universe', 'cosmos', 'space', 'orbit']),
+  Body: new Set(['body', 'organ', 'skin', 'bone', 'muscle', 'blood']),
 };
 
 /** Lightweight English stemmer to catch plurals and derivational variants (cook/cookery, festivity/festino, hungry/hungrier). */
@@ -272,9 +289,10 @@ async function callFreeLLM(prompt: string): Promise<string | null> {
   return null;
 }
 
-export function validateClueCandidate(raw: string, secretWord: string | null, usedClues: string[]): string | null {
+export function validateClueCandidate(raw: string, secretWord: string | null, usedClues: string[], category?: string): string | null {
   const one = cleanText(raw, 24).split(/\s+/)[0]?.replace(/^["'`.,!?]+|["'`.,!?]+$/g, '').toLowerCase();
   if (!one || !isCommonClueWord(one)) return null;
+  if (category && DOMAIN_BLOCKLIST[category]?.has(one)) return null;
   if (secretWord) {
     if (clueGivesAwayWord(one, secretWord) || areSemanticallyDuplicate(one, secretWord)) return null;
   }
@@ -302,18 +320,18 @@ export async function generateBotClue(ctx: BotClueCtx): Promise<string> {
 
   const prompt = ctx.role === 'crew'
     ? `You are playing Imposter Guys as "${ctx.botName}". Secret word: "${ctx.word}" (category: ${ctx.category}). Clues so far: ${history}.
-Rule: Give a thoughtful indirect association a smart human would say — connected, but not a definition, synonym, or obvious feature.
-Examples: House->family, Thunder->cloud, Librarian->silence, Kitchen->hungry, Hungry->fridge/empty/waiting.
-REJECT direct synonyms (Hungry->craving/starved, Smile->grin, Picture->photograph, Empty->hollow) and obscure words (culina/refectory/scullery).
+Rule: Give a thoughtful indirect association a smart human would say — connected, but not a definition, synonym, or direct physical/domain feature.
+Examples: House->family, Thunder->cloud, Librarian->silence, Kitchen->hungry, Hungry->fridge/empty/waiting, Vehicles->journey/window/ticket/late.
+REJECT direct synonyms (Hungry->craving/starved, Smile->grin) and direct domain features (Vehicles->seat/road/wheels/traffic/station/horn).
 Reply with ONLY ONE common everyday lowercase English word (3-10 letters, no spaces, never "${ctx.word}" or any synonym/stem of previous clues).`
     : ctx.cluesSoFar.length === 0
-      ? `You are the IMPOSTER in Imposter Guys as "${ctx.botName}". You are going FIRST (no clues yet) and only know the category is "${ctx.category}". Reply with ONLY ONE common everyday lowercase English word (3-10 letters, no spaces) that fits "${ctx.category}" naturally.`
-      : `You are the IMPOSTER in Imposter Guys as "${ctx.botName}". You only know the category is "${ctx.category}". Clues so far: ${history}. Deduce the likely topic from the clues and give ONE common everyday lowercase English word (3-10 letters, no spaces, not obscure, not a synonym/duplicate of previous clues) in the same similarity band to blend in.`;
+      ? `You are the IMPOSTER in Imposter Guys as "${ctx.botName}". You are going FIRST (no clues yet) and only know the category is "${ctx.category}". Reply with ONLY ONE common everyday lowercase English word (3-10 letters, no spaces) that fits "${ctx.category}" indirectly (e.g. Vehicles->journey/window/ticket/late, not road/wheels).`
+      : `You are the IMPOSTER in Imposter Guys as "${ctx.botName}". You only know the category is "${ctx.category}". Clues so far: ${history}. Deduce the likely topic from the clues and give ONE common everyday lowercase English word (3-10 letters, no spaces, not obscure, not a direct domain feature like road/wheels, not a synonym/duplicate of previous clues) in the same similarity band to blend in.`;
 
   if (ctx.allowLLM !== false) {
     const ai = await callFreeLLM(prompt);
     if (ai) {
-      const cleaned = validateClueCandidate(ai, guardWord, usedClues);
+      const cleaned = validateClueCandidate(ai, guardWord, usedClues, ctx.category);
       if (cleaned) return cleaned;
     }
   }
@@ -338,12 +356,12 @@ Reply with ONLY ONE common everyday lowercase English word (3-10 letters, no spa
   }
 
   const valid = pool
-    .map((w) => validateClueCandidate(w, guardWord, usedClues))
+    .map((w) => validateClueCandidate(w, guardWord, usedClues, ctx.category))
     .filter((w): w is string => !!w);
 
   if (valid.length) return valid[Math.floor(Math.random() * Math.min(valid.length, 6))];
   const catFallback = (CATEGORY_BLUFFS[ctx.category] ?? ['morning', 'weekend', 'story', 'crowd', 'family', 'quiet'])
-    .map((w) => validateClueCandidate(w, guardWord, usedClues))
+    .map((w) => validateClueCandidate(w, guardWord, usedClues, ctx.category))
     .filter((w): w is string => !!w);
   return catFallback[Math.floor(Math.random() * catFallback.length)] ?? 'evening';
 }

@@ -372,6 +372,9 @@ test('AI Bot filters: stem/Levenshtein near-duplicates, rare words, leak safety,
   assert.equal(validateClueCandidate('hungry', 'Hungry', []), null);
   assert.equal(validateClueCandidate('hungrier', 'Hungry', []), null);
   assert.equal(validateClueCandidate('bastard', 'Pizza', []), null);
+  assert.equal(validateClueCandidate('wheels', 'Car', [], 'Vehicles'), null);
+  assert.equal(validateClueCandidate('road', 'Car', [], 'Vehicles'), null);
+  assert.equal(validateClueCandidate('journey', 'Car', [], 'Vehicles'), 'journey');
   assert.ok(areSemanticallyDuplicate('smile', 'grin'));
   assert.ok(areSemanticallyDuplicate('picture', 'photograph'));
   assert.ok(areSemanticallyDuplicate('empty', 'hollow'));
