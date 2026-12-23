@@ -42,33 +42,56 @@ export function pickBotName(taken: Set<string>): string {
 }
 
 const CATEGORY_BLUFFS: Record<string, string[]> = {
-  Food: ['tasty', 'warm', 'plate', 'dinner', 'snack', 'fresh', 'crispy', 'yummy'],
-  Fruits: ['sweet', 'juicy', 'fresh', 'ripe', 'summer', 'smoothie', 'market', 'seed'],
-  Drinks: ['cold', 'cup', 'sip', 'refreshing', 'ice', 'glass', 'morning', 'cafe'],
-  Animals: ['wild', 'zoo', 'fast', 'furry', 'nature', 'cute', 'habitat', 'tail'],
-  Pets: ['cute', 'home', 'fluffy', 'friendly', 'playful', 'collar', 'treat', 'nap'],
-  Places: ['crowded', 'visit', 'trip', 'loud', 'map', 'weekend', 'building', 'ticket'],
-  Countries: ['travel', 'flag', 'flight', 'culture', 'famous', 'map', 'vacation', 'food'],
-  Landmarks: ['tourist', 'photo', 'famous', 'huge', 'visit', 'history', 'trip', 'view'],
-  Things: ['useful', 'everyday', 'handy', 'pocket', 'table', 'store', 'cheap', 'gift'],
-  Tech: ['screen', 'charge', 'modern', 'smart', 'app', 'button', 'wifi', 'update'],
-  Clothes: ['wear', 'comfy', 'style', 'closet', 'outfit', 'fabric', 'winter', 'fit'],
-  Activities: ['fun', 'weekend', 'hobby', 'outside', 'friends', 'energy', 'practice', 'time'],
-  Sports: ['team', 'match', 'win', 'score', 'sweat', 'coach', 'field', 'training'],
-  Jobs: ['work', 'uniform', 'busy', 'shift', 'skill', 'office', 'help', 'career'],
-  Nature: ['outside', 'earth', 'scenic', 'wild', 'sky', 'calm', 'huge', 'weather'],
-  'Party Time': ['celebrate', 'fun', 'music', 'friends', 'night', 'loud', 'cake', 'dance'],
-  Vehicles: ['ride', 'wheels', 'fast', 'travel', 'road', 'engine', 'trip', 'drive'],
-  'At Home': ['cozy', 'room', 'daily', 'inside', 'house', 'chore', 'family', 'corner'],
-  School: ['class', 'study', 'desk', 'bell', 'teacher', 'grade', 'morning', 'bag'],
-  Body: ['human', 'move', 'sense', 'health', 'inside', 'doctor', 'skin', 'part'],
-  Music: ['sound', 'rhythm', 'loud', 'band', 'stage', 'listen', 'tune', 'beat'],
-  Fantasy: ['magic', 'story', 'myth', 'movie', 'power', 'dream', 'legend', 'book'],
-  Feelings: ['mood', 'heart', 'mind', 'strong', 'moment', 'face', 'inside', 'vibe'],
-  Weather: ['sky', 'outside', 'forecast', 'cloud', 'season', 'wind', 'air', 'storm'],
-  Space: ['night', 'far', 'universe', 'dark', 'science', 'sky', 'huge', 'star'],
+  Food: ['tasty', 'warm', 'plate', 'dinner', 'snack', 'fresh', 'crispy', 'kitchen', 'lunch', 'sauce', 'bite', 'savory'],
+  Fruits: ['sweet', 'juicy', 'fresh', 'ripe', 'summer', 'smoothie', 'orchard', 'seed', 'peel', 'tangy', 'bowl', 'salad'],
+  Drinks: ['cold', 'cup', 'sip', 'refreshing', 'ice', 'glass', 'morning', 'cafe', 'straw', 'pour', 'bottle', 'thirst'],
+  Animals: ['wild', 'zoo', 'fast', 'furry', 'nature', 'cute', 'habitat', 'tail', 'forest', 'claws', 'paws', 'herd'],
+  Pets: ['cute', 'home', 'fluffy', 'friendly', 'playful', 'collar', 'treat', 'nap', 'couch', 'leash', 'adopt', 'belly'],
+  Places: ['crowded', 'visit', 'trip', 'loud', 'map', 'weekend', 'building', 'ticket', 'entrance', 'tour', 'lights', 'local'],
+  Countries: ['travel', 'flag', 'flight', 'culture', 'famous', 'map', 'vacation', 'passport', 'border', 'capital', 'coast', 'city'],
+  Landmarks: ['tourist', 'photo', 'famous', 'huge', 'visit', 'history', 'trip', 'view', 'statue', 'crowd', 'stone', 'skyline'],
+  Things: ['useful', 'pocket', 'table', 'store', 'gift', 'handle', 'plastic', 'metal', 'shelf', 'drawer', 'heavy', 'shiny'],
+  Tech: ['screen', 'charge', 'modern', 'smart', 'app', 'button', 'wifi', 'update', 'cable', 'digital', 'battery', 'click'],
+  Clothes: ['wear', 'comfy', 'style', 'closet', 'outfit', 'fabric', 'winter', 'fit', 'pocket', 'cotton', 'zipper', 'laundry'],
+  Activities: ['fun', 'weekend', 'hobby', 'outside', 'friends', 'energy', 'practice', 'evening', 'group', 'laugh', 'sweat', 'skill'],
+  Sports: ['team', 'match', 'win', 'score', 'sweat', 'coach', 'field', 'training', 'trophy', 'stadium', 'whistle', 'league'],
+  Jobs: ['work', 'uniform', 'busy', 'shift', 'skill', 'office', 'help', 'career', 'salary', 'boss', 'badge', 'tools'],
+  Nature: ['outside', 'earth', 'scenic', 'wild', 'sky', 'calm', 'huge', 'breeze', 'trail', 'green', 'horizon', 'sunlight'],
+  'Party Time': ['celebrate', 'fun', 'music', 'friends', 'night', 'loud', 'cake', 'dance', 'lights', 'cheers', 'snacks', 'invite'],
+  Vehicles: ['ride', 'wheels', 'fast', 'travel', 'road', 'engine', 'trip', 'drive', 'traffic', 'seat', 'brake', 'highway'],
+  'At Home': ['cozy', 'room', 'daily', 'inside', 'house', 'chore', 'family', 'corner', 'floor', 'window', 'morning', 'clean'],
+  School: ['class', 'study', 'desk', 'bell', 'teacher', 'grade', 'morning', 'bag', 'quiz', 'hallway', 'books', 'notes'],
+  Body: ['human', 'move', 'sense', 'health', 'inside', 'doctor', 'skin', 'muscle', 'bone', 'pulse', 'joint', 'mirror'],
+  Music: ['sound', 'rhythm', 'loud', 'band', 'stage', 'listen', 'tune', 'beat', 'song', 'melody', 'speaker', 'notes'],
+  Fantasy: ['magic', 'story', 'myth', 'movie', 'power', 'dream', 'legend', 'book', 'spell', 'realm', 'castle', 'glow'],
+  Feelings: ['mood', 'heart', 'mind', 'strong', 'moment', 'face', 'inside', 'emotion', 'smile', 'tears', 'chest', 'reaction'],
+  Weather: ['sky', 'outside', 'forecast', 'cloud', 'season', 'wind', 'air', 'storm', 'jacket', 'umbrella', 'drop', 'horizon'],
+  Space: ['night', 'far', 'universe', 'dark', 'science', 'sky', 'huge', 'star', 'orbit', 'gravity', 'telescope', 'void'],
 };
-const GENERIC_BLUFFS = ['classic', 'vibe', 'popular', 'normal', 'easy', 'random', 'everyday', 'solid'];
+
+/** In-memory cache of free Datamuse word associations so each word is fetched at most once. */
+const assocCache = new Map<string, string[]>();
+
+async function fetchAssociations(seed: string): Promise<string[]> {
+  const key = seed.toLowerCase().trim();
+  if (!key) return [];
+  const hit = assocCache.get(key);
+  if (hit) return hit;
+  try {
+    const res = await fetch(`https://api.datamuse.com/words?ml=${encodeURIComponent(key)}&max=28`, {
+      signal: AbortSignal.timeout(2500),
+    });
+    if (!res.ok) return [];
+    const data = (await res.json()) as { word?: string }[];
+    const words = data
+      .map((d) => (d.word ?? '').trim())
+      .filter((w) => /^[a-z]{3,16}$/i.test(w) && w.toLowerCase() !== key);
+    if (words.length) assocCache.set(key, words);
+    return words;
+  } catch {
+    return [];
+  }
+}
 
 async function callGemini(prompt: string): Promise<string | null> {
   const key = process.env.GEMINI_API_KEY?.trim();
@@ -98,7 +121,7 @@ function formatClue(raw: string, secretWord: string | null): string | null {
   const one = cleanText(raw, 24).split(/\s+/)[0]?.replace(/^["'`.,!?]+|["'`.,!?]+$/g, '');
   if (!one || one.length < 2) return null;
   if (secretWord && clueGivesAwayWord(one, secretWord)) return null;
-  return Math.random() < 0.8 ? one.toLowerCase() : one;
+  return Math.random() < 0.85 ? one.toLowerCase() : one;
 }
 
 /** Generates a human-like 1-word clue for a bot. */
@@ -116,18 +139,32 @@ export async function generateBotClue(ctx: BotClueCtx): Promise<string> {
     if (cleaned && !used.has(cleaned.toLowerCase())) return cleaned;
   }
 
-  // $0 smart local fallback
+  // Zero-key smart association engine (Datamuse + curated hints)
   const pool: string[] = [];
   if (ctx.role === 'crew' && ctx.word) {
     const h = hintFor(ctx.word);
     if (h) pool.push(...h.split(/\s+/));
+    const assoc = await fetchAssociations(ctx.word);
+    // Skip the top 2 most obvious synonyms sometimes so clues feel clever, not textbook
+    pool.push(...assoc.slice(1, 20), ...assoc.slice(0, 2));
+  } else {
+    // Imposter: if humans/others already gave clues, associate from the first clue to blend in!
+    const anchor = ctx.cluesSoFar[0]?.text;
+    if (anchor && anchor !== '…') {
+      const echo = await fetchAssociations(anchor);
+      pool.push(...echo.slice(0, 12));
+    }
+    pool.push(...(CATEGORY_BLUFFS[ctx.category] ?? []));
   }
-  pool.push(...(CATEGORY_BLUFFS[ctx.category] ?? []), ...GENERIC_BLUFFS);
+
   const valid = pool
     .map((w) => formatClue(w, ctx.role === 'crew' ? ctx.word : null))
     .filter((w): w is string => !!w && !used.has(w.toLowerCase()));
 
-  return valid[Math.floor(Math.random() * valid.length)] ?? 'vibe';
+  if (valid.length) return valid[Math.floor(Math.random() * Math.min(valid.length, 8))];
+  const catFallback = (CATEGORY_BLUFFS[ctx.category] ?? ['classic', 'weekend', 'favorite', 'simple'])
+    .filter((w) => !used.has(w.toLowerCase()));
+  return catFallback[Math.floor(Math.random() * catFallback.length)] ?? 'classic';
 }
 
 /** Generates optional casual table-talk + emote during discussion. */
@@ -145,24 +182,32 @@ export async function generateBotChat(ctx: BotChatCtx): Promise<{ text: string; 
     }
   }
 
-  // $0 smart local fallback referencing a real player
   const others = ctx.clues.filter((c) => c.name !== ctx.botName);
   const pick = others[Math.floor(Math.random() * others.length)];
   if (!pick) return null;
 
+  const bluffs = new Set(CATEGORY_BLUFFS[ctx.category] ?? []);
+  const looksVague = bluffs.has(pick.text.toLowerCase()) || pick.text === '…';
+
   const lines = ctx.role === 'imposter'
     ? [
         `wait ${pick.name}'s clue was kinda vague ngl`,
-        `idk ${pick.name} seems a little quiet`,
-        `bro i swear mine makes sense lol`,
-        `hmm ${pick.text}?? interesting`,
+        `idk ${pick.name} seems a little sus`,
+        `bro mine literally fits, why are u looking at me`,
+        `hmm "${pick.text}"?? interesting choice`,
       ]
-    : [
-        `wait why did ${pick.name} say "${pick.text}"??`,
-        `${pick.name} lowkey sus for "${pick.text}"`,
-        `okay ${pick.name}'s clue actually makes sense`,
-        `who is bluffing here 👀`,
-      ];
+    : looksVague
+      ? [
+          `wait why did ${pick.name} say "${pick.text}"??`,
+          `${pick.name} lowkey sus for "${pick.text}" 👀`,
+          `"${pick.text}" feels like a total guess ${pick.name}`,
+        ]
+      : [
+          `who is bluffing here 👀`,
+          `wait "${pick.text}" from ${pick.name} is actually solid`,
+          `one of us is definitely guessing rn`,
+        ];
+
   return {
     text: lines[Math.floor(Math.random() * lines.length)],
     emote: Math.random() < 0.5 ? (ctx.role === 'imposter' ? 'innocent' : 'hmm') : undefined,
@@ -184,17 +229,24 @@ export async function generateBotVote(ctx: BotVoteCtx): Promise<string | null> {
     if (match) return match.id;
   }
 
-  // $0 smart local fallback:
   if (ctx.role === 'imposter') {
     const crew = ctx.candidates.filter((c) => !ctx.imposterIds.has(c.id));
     const pool = crew.length ? crew : ctx.candidates;
     return pool[Math.floor(Math.random() * pool.length)].id;
   }
 
-  // Crew bot: prefer candidates whose clues look generic/bluff-like (with randomness)
-  const bluffs = new Set([...(CATEGORY_BLUFFS[ctx.category] ?? []), ...GENERIC_BLUFFS]);
+  // Crew bot: compare candidates against known word associations so off-topic/vague clues stand out
+  const wordAssoc = ctx.word ? new Set((await fetchAssociations(ctx.word)).map((w) => w.toLowerCase())) : new Set<string>();
+  const hintWords = ctx.word ? new Set(hintFor(ctx.word).toLowerCase().split(/\s+/)) : new Set<string>();
+  const bluffs = new Set(CATEGORY_BLUFFS[ctx.category] ?? []);
+
   const scored = ctx.candidates.map((c) => {
-    const susScore = c.clues.reduce((s, cl) => s + (bluffs.has(cl.toLowerCase()) || cl === '…' ? 2 : 0), 0) + Math.random() * 1.6;
+    let susScore = Math.random() * 1.4;
+    for (const cl of c.clues) {
+      const low = cl.toLowerCase();
+      if (cl === '…' || bluffs.has(low)) susScore += 2.2;
+      else if (wordAssoc.has(low) || hintWords.has(low)) susScore -= 1.2;
+    }
     return { id: c.id, susScore };
   });
   scored.sort((a, b) => b.susScore - a.susScore);
