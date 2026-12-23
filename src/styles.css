@@ -451,6 +451,7 @@ input.text.big-word { font-family: var(--display); font-size: 22px; font-weight:
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; } }
 
 @media (max-width: 760px) {
+  body:has(.hud) { position: fixed; inset: 0; overflow: hidden; }
   .hud-top { align-items: center; gap: 4px; padding: 6px 6px 0; width: 100%; }
   .code-box { padding: 2px 4px 2px 8px; gap: 3px; border-width: 2px; border-radius: 14px; }
   .code-box small { display: none; }

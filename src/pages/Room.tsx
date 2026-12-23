@@ -921,7 +921,7 @@ function Chat({ s, open, onClose }: { s: PublicState; open: boolean; onClose: ()
 
   return (
     <div className={`chat panel glass ${open ? 'sheet' : 'float'}`} data-testid="chat">
-      <div className="row"><h3 className="grow">Table talk</h3>{open && <button className="icon-btn" style={{ width: 34, height: 34 }} aria-label="Close chat" onClick={onClose}>{Icon.close}</button>}</div>
+      <div className="row"><h3 className="grow">Table talk</h3>{open && <button className="icon-btn" style={{ width: 34, height: 34 }} aria-label="Close chat" onClick={() => { window.scrollTo(0, 0); onClose(); }}>{Icon.close}</button>}</div>
       <div className="log" ref={log} aria-live="polite">
         {!s.chat.length && <span className="muted">Say hi, accuse someone, deny everything.</span>}
         {s.chat.filter((c) => !isBlocked(c.from)).map((c) => <div key={c.id}><b style={{ color: colorOf(s.players.find((p) => p.id === c.from)?.look.color ?? '').hex, WebkitTextStroke: '0.4px var(--ink)' }}>{c.name}:</b> {c.text}</div>)}
@@ -937,7 +937,7 @@ function Chat({ s, open, onClose }: { s: PublicState; open: boolean; onClose: ()
         </div>
       )}
       <form onSubmit={(e) => { e.preventDefault(); if (text.trim()) { net.send({ t: 'chat', text }); setText(''); } }}>
-        <input ref={inputRef} className="text" value={text} maxLength={140} placeholder="Message… (type @ or a name)" aria-label="Chat message" onChange={(e) => setText(e.target.value)} />
+        <input ref={inputRef} className="text" value={text} maxLength={140} placeholder="Message… (type @ or a name)" aria-label="Chat message" onChange={(e) => setText(e.target.value)} onBlur={() => window.scrollTo(0, 0)} />
         <Btn size="small" color="blue" type="submit">Send</Btn>
       </form>
     </div>
