@@ -15,6 +15,7 @@ export interface BotChatCtx {
   category: string;
   clues: { name: string; text: string }[];
   recentChat: { name: string; text: string }[];
+  replyTo?: { name: string; text: string };
 }
 
 export interface BotVoteCtx {
@@ -25,6 +26,7 @@ export interface BotVoteCtx {
   word: string | null;
   category: string;
   candidates: { id: string; name: string; clues: string[] }[];
+  recentChat: { name: string; text: string }[];
 }
 
 const BOT_NAMES = [
@@ -93,28 +95,54 @@ async function fetchAssociations(seed: string): Promise<string[]> {
   }
 }
 
-async function callGemini(prompt: string): Promise<string | null> {
-  const key = process.env.GEMINI_API_KEY?.trim();
-  if (!key) return null;
-  try {
-    const res = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-lite:generateContent?key=${encodeURIComponent(key)}`,
-      {
+/** Calls whichever free LLM key is configured on the server (Gemini Flash-Lite or Groq Llama 3.1). */
+async function callFreeLLM(prompt: string): Promise<string | null> {
+  const geminiKey = process.env.GEMINI_API_KEY?.trim();
+  if (geminiKey) {
+    try {
+      const res = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-lite:generateContent?key=${encodeURIComponent(geminiKey)}`,
+        {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          signal: AbortSignal.timeout(4000),
+          body: JSON.stringify({
+            contents: [{ parts: [{ text: prompt }] }],
+            generationConfig: { temperature: 0.9, maxOutputTokens: 70 },
+          }),
+        },
+      );
+      if (res.ok) {
+        const data = (await res.json()) as { candidates?: { content?: { parts?: { text?: string }[] } }[] };
+        const text = data.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
+        if (text) return text;
+      }
+    } catch { /* fall through */ }
+  }
+
+  const groqKey = process.env.GROQ_API_KEY?.trim();
+  if (groqKey) {
+    try {
+      const res = await fetch('https://api.groq.com/openai/v1/chat/completions', {
         method: 'POST',
-        headers: { 'content-type': 'application/json' },
+        headers: { 'content-type': 'application/json', authorization: `Bearer ${groqKey}` },
         signal: AbortSignal.timeout(4000),
         body: JSON.stringify({
-          contents: [{ parts: [{ text: prompt }] }],
-          generationConfig: { temperature: 0.9, maxOutputTokens: 60 },
+          model: 'llama-3.1-8b-instant',
+          messages: [{ role: 'user', content: prompt }],
+          temperature: 0.9,
+          max_tokens: 70,
         }),
-      },
-    );
-    if (!res.ok) return null;
-    const data = (await res.json()) as { candidates?: { content?: { parts?: { text?: string }[] } }[] };
-    return data.candidates?.[0]?.content?.parts?.[0]?.text?.trim() ?? null;
-  } catch {
-    return null;
+      });
+      if (res.ok) {
+        const data = (await res.json()) as { choices?: { message?: { content?: string } }[] };
+        const text = data.choices?.[0]?.message?.content?.trim();
+        if (text) return text;
+      }
+    } catch { /* fall through */ }
   }
+
+  return null;
 }
 
 function formatClue(raw: string, secretWord: string | null): string | null {
@@ -133,7 +161,7 @@ export async function generateBotClue(ctx: BotClueCtx): Promise<string> {
     ? `You are playing a social deduction word game as "${ctx.botName}". The secret word is "${ctx.word}" (category: ${ctx.category}). Clues said so far: ${history}. Reply with ONLY ONE casual lowercase word (no spaces, no punctuation, do not say "${ctx.word}" or repeat earlier clues) that hints at the word without making it too obvious to the imposter.`
     : `You are the IMPOSTER in a social deduction word game as "${ctx.botName}". You do NOT know the secret word — you only know the category is "${ctx.category}". Clues said so far: ${history}. Blend in! Reply with ONLY ONE casual lowercase word (no spaces, no punctuation, do not repeat earlier clues) that fits the category and earlier clues.`;
 
-  const ai = await callGemini(prompt);
+  const ai = await callFreeLLM(prompt);
   if (ai) {
     const cleaned = formatClue(ai, ctx.role === 'crew' ? ctx.word : null);
     if (cleaned && !used.has(cleaned.toLowerCase())) return cleaned;
@@ -145,10 +173,8 @@ export async function generateBotClue(ctx: BotClueCtx): Promise<string> {
     const h = hintFor(ctx.word);
     if (h) pool.push(...h.split(/\s+/));
     const assoc = await fetchAssociations(ctx.word);
-    // Skip the top 2 most obvious synonyms sometimes so clues feel clever, not textbook
     pool.push(...assoc.slice(1, 20), ...assoc.slice(0, 2));
   } else {
-    // Imposter: if humans/others already gave clues, associate from the first clue to blend in!
     const anchor = ctx.cluesSoFar[0]?.text;
     if (anchor && anchor !== '…') {
       const echo = await fetchAssociations(anchor);
@@ -167,19 +193,47 @@ export async function generateBotClue(ctx: BotClueCtx): Promise<string> {
   return catFallback[Math.floor(Math.random() * catFallback.length)] ?? 'classic';
 }
 
-/** Generates optional casual table-talk + emote during discussion. */
+/** Generates optional casual table-talk + emote during discussion (can reply directly to humans!). */
 export async function generateBotChat(ctx: BotChatCtx): Promise<{ text: string; emote?: string } | null> {
   const clueSummary = ctx.clues.map((c) => `${c.name}: ${c.text}`).join(' | ');
-  const chatSummary = ctx.recentChat.slice(-4).map((c) => `${c.name}: ${c.text}`).join(' | ') || 'none';
+  const chatSummary = ctx.recentChat.slice(-5).map((c) => `${c.name}: ${c.text}`).join(' | ') || 'none';
 
-  const prompt = `You are "${ctx.botName}" in a casual party word game (${ctx.role === 'crew' ? `secret word "${ctx.word}"` : `IMPOSTER, category "${ctx.category}"`}). Clues: ${clueSummary}. Recent chat: ${chatSummary}. Write ONE very short, natural lowercase chat message (max 9 words, like a real friend texting in Discord, e.g. "wait why did mochi say that" or "lowkey sus ngl"). Never say the secret word. Output only the message text.`;
+  const prompt = ctx.replyTo
+    ? `You are "${ctx.botName}" in Imposter Guys (${ctx.role === 'crew' ? `secret word "${ctx.word}"` : `IMPOSTER, category "${ctx.category}"`}). Clues: ${clueSummary}. Chat: ${chatSummary}. "${ctx.replyTo.name}" just said: "${ctx.replyTo.text}". Reply directly to them in ONE short casual lowercase message (max 10 words, like Discord/texting). You can be persuaded if they make a point, or defend yourself if accused. Never say the secret word.`
+    : `You are "${ctx.botName}" in Imposter Guys (${ctx.role === 'crew' ? `secret word "${ctx.word}"` : `IMPOSTER, category "${ctx.category}"`}). Clues: ${clueSummary}. Recent chat: ${chatSummary}. Write ONE very short, natural lowercase chat message (max 9 words, e.g. "wait why did mochi say that" or "lowkey sus ngl"). Never say the secret word.`;
 
-  const ai = await callGemini(prompt);
+  const ai = await callFreeLLM(prompt);
   if (ai) {
-    const line = cleanText(ai.replace(/^["']|["']$/g, ''), 90);
+    const line = cleanText(ai.replace(/^["']|["']$/g, ''), 95);
     if (line && (!ctx.word || !clueGivesAwayWord(line, ctx.word))) {
       return { text: line, emote: Math.random() < 0.45 ? (ctx.role === 'imposter' ? 'innocent' : 'hmm') : undefined };
     }
+  }
+
+  // Zero-key contextual reply if a human just talked to/accused someone
+  if (ctx.replyTo) {
+    const msg = ctx.replyTo.text.toLowerCase();
+    const sender = ctx.replyTo.name;
+    const mentionedMe = msg.includes(ctx.botName.toLowerCase());
+    const accused = ctx.clues.find((c) => c.name !== ctx.botName && msg.includes(c.name.toLowerCase()));
+    if (mentionedMe) {
+      const def = ctx.role === 'imposter'
+        ? [`nah ${sender} why me?? look at my clue`, `bro i'm literally crew i swear`, `wait ${sender} you're deflecting hard rn`]
+        : [`${sender} i literally know the word lol`, `not me! check my clue again ${sender}`, `nah i'm crew, who else looks sus?`];
+      return { text: def[Math.floor(Math.random() * def.length)], emote: 'innocent' };
+    }
+    if (accused) {
+      const agree = [
+        `wait true ${sender}, ${accused.name}'s clue was kinda off`,
+        `hmm ok ${sender}, let's look at ${accused.name}`,
+        `idk ${sender} are u sure it's ${accused.name}?`,
+      ];
+      return { text: agree[Math.floor(Math.random() * agree.length)], emote: 'hmm' };
+    }
+    if (/^(hi|hey|yo|sup|hello)\b/.test(msg)) {
+      return { text: `hey ${sender}! who do u think is bluffing?`, emote: 'wave' };
+    }
+    return null;
   }
 
   const others = ctx.clues.filter((c) => c.name !== ctx.botName);
@@ -187,7 +241,7 @@ export async function generateBotChat(ctx: BotChatCtx): Promise<{ text: string; 
   if (!pick) return null;
 
   const bluffs = new Set(CATEGORY_BLUFFS[ctx.category] ?? []);
-  const looksVague = bluffs.has(pick.text.toLowerCase()) || pick.text === '…';
+  const looksOff = pick.text.length < 3 || bluffs.has(pick.text.toLowerCase()) || pick.text === '…';
 
   const lines = ctx.role === 'imposter'
     ? [
@@ -196,11 +250,11 @@ export async function generateBotChat(ctx: BotChatCtx): Promise<{ text: string; 
         `bro mine literally fits, why are u looking at me`,
         `hmm "${pick.text}"?? interesting choice`,
       ]
-    : looksVague
+    : looksOff
       ? [
           `wait why did ${pick.name} say "${pick.text}"??`,
           `${pick.name} lowkey sus for "${pick.text}" 👀`,
-          `"${pick.text}" feels like a total guess ${pick.name}`,
+          `"${pick.text}" makes zero sense ${pick.name}`,
         ]
       : [
           `who is bluffing here 👀`,
@@ -214,16 +268,17 @@ export async function generateBotChat(ctx: BotChatCtx): Promise<{ text: string; 
   };
 }
 
-/** Picks a smart, clue-aware vote target for a bot. */
+/** Picks a smart, clue-aware & chat-persuadable vote target for a bot. */
 export async function generateBotVote(ctx: BotVoteCtx): Promise<string | null> {
   if (!ctx.candidates.length) return null;
   const summary = ctx.candidates.map((c) => `${c.name} (id:${c.id}): [${c.clues.join(', ')}]`).join('; ');
+  const chatSummary = ctx.recentChat.slice(-6).map((c) => `${c.name}: ${c.text}`).join(' | ') || 'none';
 
   const prompt = ctx.role === 'crew'
-    ? `You are "${ctx.botName}" voting in Imposter Guys. Secret word: "${ctx.word}" (${ctx.category}). Candidates: ${summary}. Pick the id of the player most likely to be the imposter based on weak/off-topic clues. Reply with ONLY the exact id.`
-    : `You are the IMPOSTER "${ctx.botName}" trying to blend in. Category: "${ctx.category}". Candidates: ${summary}. Pick the id of a non-imposter player to vote for so you blend in. Reply with ONLY the exact id.`;
+    ? `You are "${ctx.botName}" voting in Imposter Guys. Secret word: "${ctx.word}" (${ctx.category}). Candidates: ${summary}. Chat: ${chatSummary}. Pick the id of the player most likely to be the imposter based on weak/nonsense clues and chat discussion. Reply with ONLY the exact id.`
+    : `You are the IMPOSTER "${ctx.botName}" trying to blend in. Category: "${ctx.category}". Candidates: ${summary}. Chat: ${chatSummary}. Pick the id of a non-imposter player to vote for so you blend in. Reply with ONLY the exact id.`;
 
-  const ai = await callGemini(prompt);
+  const ai = await callFreeLLM(prompt);
   if (ai) {
     const match = ctx.candidates.find((c) => ai.includes(c.id));
     if (match) return match.id;
@@ -235,18 +290,22 @@ export async function generateBotVote(ctx: BotVoteCtx): Promise<string | null> {
     return pool[Math.floor(Math.random() * pool.length)].id;
   }
 
-  // Crew bot: compare candidates against known word associations so off-topic/vague clues stand out
+  // Crew bot: compare candidates against known word associations + penalize gibberish + listen to chat accusations
   const wordAssoc = ctx.word ? new Set((await fetchAssociations(ctx.word)).map((w) => w.toLowerCase())) : new Set<string>();
   const hintWords = ctx.word ? new Set(hintFor(ctx.word).toLowerCase().split(/\s+/)) : new Set<string>();
   const bluffs = new Set(CATEGORY_BLUFFS[ctx.category] ?? []);
 
+  const chatText = ctx.recentChat.map((c) => c.text.toLowerCase()).join(' ');
   const scored = ctx.candidates.map((c) => {
-    let susScore = Math.random() * 1.4;
+    let susScore = Math.random() * 1.1;
     for (const cl of c.clues) {
       const low = cl.toLowerCase();
-      if (cl === '…' || bluffs.has(low)) susScore += 2.2;
-      else if (wordAssoc.has(low) || hintWords.has(low)) susScore -= 1.2;
+      if (cl === '…' || low.length < 3) susScore += 3.5; // gibberish / skipped
+      else if (bluffs.has(low)) susScore += 2.0; // vague category bluff
+      else if (wordAssoc.has(low) || hintWords.has(low)) susScore -= 1.8; // genuinely fits the word
+      else if (wordAssoc.size > 0) susScore += 1.6; // unrelated to the secret word
     }
+    if (chatText.includes(c.name.toLowerCase())) susScore += 1.0; // persuaded by table talk!
     return { id: c.id, susScore };
   });
   scored.sort((a, b) => b.susScore - a.susScore);

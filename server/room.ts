@@ -358,6 +358,33 @@ export class Room {
         }
         this.chat.push({ id: this.chatId++, from: m.id, name: m.name, text });
         if (this.chat.length > 40) this.chat.shift();
+        if (!m.isBot && this.phase === 'discussion') {
+          const bots = this.roundPlayers().filter((b) => b.isBot);
+          if (bots.length) {
+            const mentioned = bots.find((b) => text.toLowerCase().includes(b.name.toLowerCase()));
+            const responder = mentioned ?? bots[Math.floor(Math.random() * bots.length)];
+            const clueList = this.clues.map((c) => ({ name: this.get(c.playerId)?.name ?? 'Someone', text: c.text }));
+            this.scheduleBot(1000 + Math.random() * 1200, () => {
+              if (this.closed || this.phase !== 'discussion') return;
+              const role: 'crew' | 'imposter' = this.imposters.has(responder.id) ? 'imposter' : 'crew';
+              void generateBotChat({
+                botName: responder.name,
+                role,
+                word: role === 'crew' ? this.word : null,
+                category: this.category ?? 'Things',
+                clues: clueList,
+                recentChat: this.chat.map((c) => ({ name: c.name, text: c.text })),
+                replyTo: { name: m.name, text },
+              }).then((res) => {
+                if (this.closed || this.phase !== 'discussion' || !res) return;
+                this.chat.push({ id: this.chatId++, from: responder.id, name: responder.name, text: res.text });
+                if (this.chat.length > 40) this.chat.shift();
+                if (res.emote) for (const p of this.members) p.send?.({ t: 'emote', from: responder.id, kind: res.emote });
+                this.broadcast();
+              });
+            });
+          }
+        }
         break;
       }
       case 'emote': {
@@ -667,6 +694,7 @@ export class Room {
           word: role === 'crew' ? this.word : null,
           category: this.category ?? 'Things',
           candidates,
+          recentChat: this.chat.map((c) => ({ name: c.name, text: c.text })),
         }).then((targetId) => {
           if (this.closed || this.phase !== 'voting' || !targetId) return;
           this.castVote(bot, targetId);

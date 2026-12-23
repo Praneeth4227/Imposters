@@ -562,13 +562,13 @@ input.text.big-word { font-family: var(--display); font-size: 22px; font-weight:
 .verdict h1.hot { color:#ffdb42; text-shadow:0 .1em #2b1b4e,0 .16em #fc435b; font-size:clamp(48px,7vw,98px); }
 .verdict.flying .verdict-heading { top:auto; bottom:10%; transform:rotate(-6deg); }
 .ballot-strip { position:absolute; bottom:8%; width:100%; display:flex; gap:14px; justify-content:center; flex-wrap:wrap; padding:0 3%; }
-.ballot { display:grid; place-items:center; width:clamp(172px,18.8vw,258px); min-height:74px; background:repeating-linear-gradient(135deg,#392467,#392467 10px,#412977 10px,#412977 20px); border:3px solid #ab94eb; border-radius:20px; box-shadow:0 6px 0 #140832; }
+.ballot { display:grid; place-items:center; width:auto; min-width:clamp(195px,20vw,280px); max-width:92vw; min-height:74px; padding:6px 12px; background:repeating-linear-gradient(135deg,#392467,#392467 10px,#412977 10px,#412977 20px); border:3px solid #ab94eb; border-radius:20px; box-shadow:0 6px 0 #140832; }
 .ballot.open { background:#fffdf3; border-color:#211441; }
 .ballot.latest { background:#ffdb42; box-shadow:0 6px 0 #2b1b4e,0 0 32px #ffd33d80; }
 .sealed { width:40px; color:#e9dcff; }
-.slip,.slip span { display:flex; align-items:center; justify-content:center; gap:6px; }
-.slip { padding:5px; color:var(--ink); font:clamp(15px,1.55vw,22px) var(--display); animation:stamp .32s both; }
-.slip span { overflow-wrap:anywhere; }
+.slip,.slip span { display:flex; align-items:center; justify-content:center; gap:6px; min-width:0; }
+.slip { width:100%; max-width:100%; padding:2px; color:var(--ink); font:clamp(14px,1.4vw,20px) var(--display); animation:stamp .32s both; }
+.slip span { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 .slip svg { width:1.25em; flex:none; }
 .slip i { width:.78em; height:.78em; border:2px solid var(--ink); border-radius:50%; flex:none; }
 .pulse-line { position:absolute; width:225px; bottom:9%; left:50%; translate:-50% 0; }
@@ -578,9 +578,9 @@ input.text.big-word { font-family: var(--display); font-size: 22px; font-weight:
 body:has(.verdict) .tag .bubble { background:#ffdc45; font-size:clamp(13px,1.5vw,22px); }
 @media(max-width:760px){
   .ballot-strip { bottom:4%; gap:8px; }
-  .ballot { width:45%; min-height:46px; border-width:2px; border-radius:14px; }
+  .ballot { width:calc(50% - 6px); min-width:0; min-height:46px; padding:4px 6px; border-width:2px; border-radius:14px; }
   .sealed { width:28px; }
-  .slip {font-size:13px; gap:3px;}
+  .slip {font-size:12px; gap:3px;}
   .slip span {gap:3px;}
   .verdict-heading {top:4%; gap:10px;}
   .verdict h1 {font-size:clamp(26px,8.4vw,46px);}
