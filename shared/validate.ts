@@ -48,6 +48,8 @@ function settings(v: unknown): boolean {
   for (const k of ['imposters', 'clueRounds', 'turnSecs', 'discussSecs', 'voteSecs', 'hints']) {
     if (v[k] !== undefined && !int(v[k], 0, 1000)) return false;
   }
+  if (v.category !== undefined && !str(v.category, 40)) return false;
+  if (v.customWords !== undefined && (!Array.isArray(v.customWords) || v.customWords.length > 30 || !v.customWords.every((w) => str(w, 40)))) return false;
   return true;
 }
 
@@ -99,8 +101,10 @@ export function parseClientMsg(raw: unknown): ClientMsg | null {
       return bool(m.on) ? (m as ClientMsg) : null;
     case 'settings':
       return settings(m.settings) ? (m as ClientMsg) : null;
-    case 'start': case 'ack': case 'skip': case 'next': case 'end': case 'lobby': case 'leave':
+    case 'start': case 'ack': case 'skip': case 'next': case 'end': case 'lobby': case 'leave': case 'addBot':
       return m as ClientMsg;
+    case 'removeBot':
+      return str(m.id, LIMITS.id, 1) ? (m as ClientMsg) : null;
     case 'clue':
       return str(m.text, LIMITS.clue) ? (m as ClientMsg) : null;
     case 'edit':
