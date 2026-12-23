@@ -17,6 +17,7 @@ export function App() {
   const canvas = useRef<HTMLCanvasElement>(null);
   const labels = useRef<HTMLDivElement>(null);
   const [webgl, setWebgl] = useState(true);
+  const [stageReady, setStageReady] = useState(false);
   const { path } = useRoute();
   // a clear title for each screen (browser tabs, bookmarks, search results)
   useEffect(() => {
@@ -43,11 +44,13 @@ export function App() {
         stage.onBoing = () => sound.play('pop');
         setStage(stage);
         canvas.current.classList.add('ready');
+        setStageReady(true);
       } catch (e) {
         console.error('WebGL unavailable', e);
         setWebgl(false);
+        setStageReady(true);
       }
-    }).catch(() => setWebgl(false));
+    }).catch(() => { setWebgl(false); setStageReady(true); });
     const unlock = () => sound.unlock();
     window.addEventListener('pointerdown', unlock);
     window.addEventListener('keydown', unlock);
@@ -74,10 +77,23 @@ export function App() {
     <>
       {webgl ? <canvas id="stage" ref={canvas} tabIndex={-1} aria-hidden /> : <div className="no-webgl" />}
       <div id="stage-labels" ref={labels} />
-      <div className="app">
+      <div className="app" style={{ opacity: stageReady ? 1 : 0, transition: 'opacity .35s ease' }}>
         {!inGame && <Nav />}
         <main className="page" key={path} style={{ display: 'flex' }}><Suspense fallback={<div className="split" style={{ justifyContent: 'center' }}><div className="spinner" /></div>}>{page}</Suspense></main>
       </div>
+      {!stageReady && (
+        <div className="boot" role="status">
+          <svg className="boot-guy" viewBox="0 0 72 82" aria-hidden="true">
+            <path d="M36 4C16 4 6 20 6 42v14c0 14 11 22 30 22s30-8 30-22V42C66 20 56 4 36 4z" fill="#ff4f9a" stroke="#2b1b4e" strokeWidth="6" />
+            <ellipse cx="36" cy="40" rx="19" ry="17" fill="#fff7e8" stroke="#2b1b4e" strokeWidth="4.5" />
+            <circle cx="29" cy="38" r="4" fill="#2b1b4e" /><circle cx="43" cy="38" r="4" fill="#2b1b4e" />
+            <path d="M29 47q7 6 14 0" fill="none" stroke="#2b1b4e" strokeWidth="4" strokeLinecap="round" />
+          </svg>
+          <div className="boot-logo">IMPOSTER<br />GUYS</div>
+          <div className="boot-bar"><div /></div>
+          <div className="boot-msg">Loading…</div>
+        </div>
+      )}
       <Toasts />
     </>
   );

@@ -31,24 +31,31 @@
     <script type="application/ld+json">{"@context": "https://schema.org", "@type": "VideoGame", "name": "Imposter Guys", "alternateName": ["ImposterGuys", "Imposter Guys game"], "url": "https://www.imposterguys.com/", "description": "Play Imposter Guys free in your browser: everyone gets the same secret word except the imposter. Say one word out loud, spot the bluffer and vote. Voice chat, cute 3D characters, 3–15 players, no download.", "image": "https://www.imposterguys.com/og-image.png", "genre": ["Party game", "Social deduction", "Word game"], "gamePlatform": ["Web browser", "Android", "iOS"], "applicationCategory": "GameApplication", "operatingSystem": "Any (web browser)", "playMode": ["MultiPlayer"], "numberOfPlayers": {"@type": "QuantitativeValue", "minValue": 3, "maxValue": 15}, "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"}, "inLanguage": "en"}</script>
       <style>
       html, body { margin: 0; height: 100%; background: linear-gradient(#58b4ff, #bfe6ff 55%, #ffd6ec); }
-      .boot { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px; font-family: system-ui, sans-serif; color: #2b1b4e; }
+      .boot { position: fixed; inset: 0; z-index: 90; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; font-family: system-ui, sans-serif; color: #2b1b4e; }
+      .boot-guy { width: 88px; height: 100px; animation: bootHop .7s ease-in-out infinite alternate; transform-origin: 50% 90%; filter: drop-shadow(0 8px 0 rgba(43,27,78,.2)); }
       .boot-logo { font: 900 44px/0.95 'Arial Rounded MT Bold', system-ui, sans-serif; text-align: center; color: #ffd23f; -webkit-text-stroke: 3px #2b1b4e; letter-spacing: .02em; }
       .boot-bar { width: 180px; height: 12px; border: 3px solid #2b1b4e; border-radius: 99px; background: #fff; overflow: hidden; }
       .boot-bar div { width: 40%; height: 100%; background: #ff4f9a; border-radius: 99px; animation: boot 1s ease-in-out infinite alternate; }
       .boot-msg { font-weight: 800; font-size: 15px; }
-      .boot-h1 { font-size: 15px; margin: 18px 0 0; text-align: center; max-width: 320px; }
-      .boot-p { font-size: 13px; text-align: center; max-width: 320px; margin: 0; opacity: .8; line-height: 1.35; }
+      .boot-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
       @keyframes boot { from { transform: translateX(-60%); } to { transform: translateX(210%); } }
+      @keyframes bootHop { from { transform: translateY(0) rotate(-6deg) scale(1, 1); } to { transform: translateY(-16px) rotate(6deg) scale(.96, 1.04); } }
     </style>
   </head>
   <body>
     <div id="root">
       <div class="boot" role="status">
+        <svg class="boot-guy" viewBox="0 0 72 82" aria-hidden="true">
+          <path d="M36 4C16 4 6 20 6 42v14c0 14 11 22 30 22s30-8 30-22V42C66 20 56 4 36 4z" fill="#ff4f9a" stroke="#2b1b4e" stroke-width="6" />
+          <ellipse cx="36" cy="40" rx="19" ry="17" fill="#fff7e8" stroke="#2b1b4e" stroke-width="4.5" />
+          <circle cx="29" cy="38" r="4" fill="#2b1b4e" /><circle cx="43" cy="38" r="4" fill="#2b1b4e" />
+          <path d="M29 47q7 6 14 0" fill="none" stroke="#2b1b4e" stroke-width="4" stroke-linecap="round" />
+        </svg>
         <div class="boot-logo">IMPOSTER<br />GUYS</div>
         <div class="boot-bar"><div></div></div>
         <div class="boot-msg">Loading…</div>
-        <h1 class="boot-h1">Imposter Guys: the free online imposter word game</h1>
-        <p class="boot-p">Everyone gets the same secret word except the imposter. Take turns saying one word out loud,
+        <h1 class="boot-sr">Imposter Guys: the free online imposter word game</h1>
+        <p class="boot-sr">Everyone gets the same secret word except the imposter. Take turns saying one word out loud,
           then vote out the bluffer. Play with 3–15 friends in your browser, with voice chat and cute 3D characters. No download.</p>
       </div>
     </div>
