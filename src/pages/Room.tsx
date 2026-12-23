@@ -156,8 +156,13 @@ export function Room({ code }: { code: string }) {
     if (!s) return { mode: 'ring', actors: [] };
     const r = s.result;
     const turnId = s.phase === 'clues' ? s.turnOrder[s.turnIndex] : null;
-    // every word a player has said this game floats over their head, newest last
-    const wordsOf = (id: string) => s.clues.filter((c) => c.playerId === id).map((c) => c.text).join(' · ') || null;
+    // On phones with 5+ players, show only the latest word in the floating bubble so rows don't overlap (full history is in Turns & clues)
+    const compactMobile = window.innerWidth <= 760 && s.players.length >= 5;
+    const wordsOf = (id: string) => {
+      const list = s.clues.filter((c) => c.playerId === id).map((c) => c.text);
+      if (!list.length) return null;
+      return compactMobile ? list[list.length - 1] : list.join(' · ');
+    };
     const rowsDrop = s.players.length > 5 ? 0.04 : 0;
     // players who joined mid-game wait in the waiting room; they are not part of the game table
     const meActive = !!s.players.find((p) => p.id === s.you.id)?.active;

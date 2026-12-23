@@ -516,9 +516,9 @@ input.text.big-word { font-family: var(--display); font-size: 22px; font-weight:
   [data-phase="lobby"] .lobby-btns { gap: 8px; row-gap: 10px; }
   [data-phase="lobby"] .lobby-btns .btn { padding: 5px 10px; min-height: 36px; font-size: 12.5px; }
   [data-phase="lobby"] .main .btn.big { min-height: 42px; padding: 6px 12px; font-size: 17px; }
-  body:has(.hud) .tag.crowded .pill { width: max-content; max-width: min(92px, 24vw); min-width: 0; padding: 1px 5px; }
-  body:has(.hud) .tag.crowded .nm { display: block; min-width: 0; max-width: min(82px, 22vw); line-height: 1.2; font-size: 11px; }
-  body:has(.hud) .tag.crowded .bubble { max-width: min(28vw, 120px); font-size: 11px; }
+  body:has(.hud) .tag.crowded .pill { width: max-content; max-width: min(84px, 23vw); min-width: 0; padding: 1px 5px; }
+  body:has(.hud) .tag.crowded .nm { display: block; min-width: 0; max-width: min(76px, 21vw); line-height: 1.2; font-size: 10.5px; }
+  body:has(.hud) .tag.crowded .bubble { max-width: min(22vw, 84px); font-size: 10.5px; padding: 2px 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 }
 
 /* −/+ control for imposters and rounds in the rules sheet */

@@ -302,10 +302,10 @@ export class Stage {
     return out;
   }
 
-  /** How many Guys stand side by side. Desktop uses 2 wide rows up to 15 players so characters fill the screen; phones stack compactly. */
+  /** How many Guys stand side by side: 5-6 per row on desktop, max 4 per row on phones so bubbles never collide. */
   private perRow(n: number) {
-    if (!this.tall) return n <= 5 ? n : Math.ceil(n / 2);
-    return n <= 3 ? n : n <= 8 ? Math.ceil(n / 2) : 5;
+    if (!this.tall) return n <= 5 ? n : n <= 10 ? Math.ceil(n / 2) : Math.min(6, Math.ceil(n / 3));
+    return n <= 3 ? n : n <= 8 ? Math.ceil(n / 2) : 4;
   }
 
   private setCameraGoal() {
