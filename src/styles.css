@@ -41,7 +41,7 @@ a { color: inherit; }
 
 /* ---------- 3D stage behind everything ---------- */
 #stage { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: pan-y; outline: none; }
-#stage { opacity: 0; transition: opacity .18s ease; } #stage.ready { opacity: 1; } /* the 3D scene fades in once loaded */
+#stage { opacity: 0; transition: opacity .35s ease; } #stage.ready { opacity: 1; } /* the 3D scene fades in once loaded */
 #stage-labels { position: fixed; inset: 0; pointer-events: none; overflow: hidden; z-index: 1; }
 .no-webgl { position: fixed; inset: 0; background: radial-gradient(circle at 50% 70%, #ffe9c2, transparent 50%), linear-gradient(#58b4ff, #bfe6ff 55%, #ffd6ec); }
 
@@ -69,8 +69,8 @@ a { color: inherit; }
 /* ---------- app shell ---------- */
 .app { position: fixed; inset: 0; z-index: 2; display: flex; flex-direction: column; pointer-events: none; }
 .app > * { pointer-events: none; }
-.page { flex: 1; min-height: 0; position: relative; display: flex; animation: pageIn .45s cubic-bezier(.2,.9,.3,1); }
-@keyframes pageIn { from { opacity: 0; transform: translateY(14px); } }
+.page { flex: 1; min-height: 0; position: relative; display: flex; animation: pageIn .22s cubic-bezier(.22, 1, .36, 1); will-change: opacity, transform; }
+@keyframes pageIn { from { opacity: 0; transform: translate3d(0, 8px, 0); } }
 .page.scroll { overflow-y: auto; pointer-events: auto; -webkit-overflow-scrolling: touch; }
 .pe, .panel, .btn, .nav, .chip, input, .card { pointer-events: auto; }
 

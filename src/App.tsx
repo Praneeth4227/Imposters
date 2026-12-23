@@ -76,7 +76,7 @@ export function App() {
       <div id="stage-labels" ref={labels} />
       <div className="app">
         {!inGame && <Nav />}
-        <main className="page" key={path} style={{ display: 'flex' }}><Suspense fallback={null}>{page}</Suspense></main>
+        <main className="page" key={path} style={{ display: 'flex' }}><Suspense fallback={<div className="split" style={{ justifyContent: 'center' }}><div className="spinner" /></div>}>{page}</Suspense></main>
       </div>
       <Toasts />
     </>

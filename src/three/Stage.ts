@@ -199,7 +199,7 @@ export class Stage {
         this.scene.add(ch.root);
         this.actors.set(s.id, a);
         ch.root.scale.setScalar(0.01);
-      } else if (!settled) {
+      } else if (!this.snapped) {
         a.pos.set(slot.x, slot.y, slot.z);
         a.ch.root.position.copy(a.pos);
       }
@@ -555,8 +555,8 @@ export class Stage {
     }
     // gentle drifting camera on the menus only; in a game the view holds still so name tags don't wobble
     const sway = reduced || mode === 'ring' ? 0 : 1;
-    this.camPos.lerp(this.goalPos, damp(2.6, dt));
-    this.camTarget.lerp(this.goalTarget, damp(3.2, dt));
+    this.camPos.lerp(this.goalPos, damp(4.2, dt));
+    this.camTarget.lerp(this.goalTarget, damp(4.8, dt));
     const shot = this.spec.shot;
     const subject = shot ? this.actors.get(shot.subject)?.pos : undefined;
     const lens=this.camPos.clone(), target=this.camTarget.clone();
@@ -567,10 +567,10 @@ export class Stage {
     this.camera.position.y += (Math.cos(t * 0.28) * 0.06 + this.pointer.y * 0.08) * sway;
     this.camera.lookAt(target);
     const fr = this.spec.frame ? (this.tall ? this.spec.frame.tall : this.spec.frame.wide) : [0.5, 0.5];
-    this.frameNow.x += (fr[0] - this.frameNow.x) * damp(3, dt);
+    this.frameNow.x += (fr[0] - this.frameNow.x) * damp(4.5, dt);
     const box = mode === 'ring' && (this.tall || this.actors.size > 5) ? this.spec.box : undefined;
     const frameY = box ? (box.top + box.bottom) / 2 : fr[1];
-    this.frameNow.y += (frameY - this.frameNow.y) * damp(3, dt);
+    this.frameNow.y += (frameY - this.frameNow.y) * damp(4.5, dt);
     this.camera.setViewOffset(this.w, this.h, (0.5 - composition.x) * this.w, (0.5 - composition.y) * this.h, this.w, this.h);
 
     if (mode === 'solo' && !this.drag) { this.soloYaw += this.soloVel; this.soloVel *= 0.92; }
