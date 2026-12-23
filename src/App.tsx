@@ -30,6 +30,8 @@ export function App() {
     const t: Record<string, string> = {
       '/how': 'How to play Imposter Guys – rules of the imposter word game',
       '/play': 'Play Imposter Guys – online or pass-the-phone',
+      '/play/online': 'Play Online – Imposter Guys',
+      '/play/offline': 'Play Offline – Imposter Guys',
       '/characters': 'Customise your Guy – Imposter Guys',
       '/leaderboard': 'Leaderboard – Imposter Guys',
       '/profile': 'Profile – Imposter Guys',

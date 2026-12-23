@@ -7,6 +7,8 @@ export interface BotClueCtx {
   personality?: BotPersonality;
   role: 'crew' | 'imposter';
   word: string | null;
+  /** Used strictly as a post-generation safety filter so even imposter bots never output the secret word. */
+  forbiddenWord?: string | null;
   category: string;
   cluesSoFar: { name: string; text: string }[];
   allowLLM?: boolean;
@@ -35,6 +37,8 @@ export interface BotVoteCtx {
   category: string;
   candidates: { id: string; name: string; clues: string[] }[];
   recentChat: { name: string; text: string }[];
+  usedReasons?: Set<string>;
+  allowChatFlip?: boolean;
   allowLLM?: boolean;
 }
 
@@ -57,6 +61,18 @@ export function pickPersonality(): BotPersonality {
   return list[Math.floor(Math.random() * list.length)];
 }
 
+/** Profanity / slurs never allowed in bot clues or chat. */
+const PROFANITY = new Set([
+  'bastard', 'fuck', 'fucking', 'shit', 'shitty', 'bitch', 'asshole', 'dick', 'cock',
+  'pussy', 'cunt', 'slut', 'whore', 'damn', 'crap', 'wtf', 'stfu', 'idiot', 'moron',
+  'retard', 'retarded', 'fag', 'nigger', 'nigga', 'suck', 'hell', 'ass', 'boobs', 'porn',
+]);
+
+export function hasProfanity(text: string): boolean {
+  const words = text.toLowerCase().replace(/[^a-z0-9\s]/g, ' ').split(/\s+/);
+  return words.some((w) => PROFANITY.has(w) || [...PROFANITY].some((p) => p.length >= 4 && w.includes(p)));
+}
+
 /** Archaic, overly obscure, or banned robotic words that should never be used as bot clues. */
 const BANNED_WORDS = new Set([
   'cookroom', 'mamma', 'temporale', 'medicane', 'cenotaph', 'campanile', 'belsize',
@@ -65,11 +81,38 @@ const BANNED_WORDS = new Set([
   'vibe', 'classic', 'thing', 'stuff', 'something', 'anything', 'nothing',
 ]);
 
+/** Common synonym clusters that should never co-occur as separate clues in the same game. */
+const SYNONYM_GROUPS: string[][] = [
+  ['smile', 'grin', 'smirk', 'beam'],
+  ['picture', 'photograph', 'photo', 'image', 'snap', 'pic'],
+  ['empty', 'hollow', 'blank', 'vacant'],
+  ['hungry', 'starved', 'starving', 'craving', 'famished'],
+  ['big', 'large', 'huge', 'giant', 'enormous'],
+  ['small', 'tiny', 'little', 'mini'],
+  ['fast', 'quick', 'rapid', 'speedy'],
+  ['scared', 'afraid', 'fear', 'frightened'],
+  ['happy', 'glad', 'joy', 'cheerful'],
+  ['sad', 'unhappy', 'upset', 'gloomy'],
+  ['cold', 'chilly', 'freezing', 'icy'],
+  ['hot', 'warm', 'burning', 'boiling'],
+  ['loud', 'noisy', 'blaring'],
+  ['quiet', 'silent', 'calm', 'hush'],
+  ['dark', 'night', 'shadow', 'dim'],
+  ['light', 'bright', 'glow', 'shine'],
+  ['evening', 'dusk', 'sunset', 'twilight'],
+  ['dream', 'sleep', 'slumber', 'nap'],
+];
+
+const SYNONYM_MAP = new Map<string, number>();
+SYNONYM_GROUPS.forEach((group, idx) => {
+  for (const w of group) SYNONYM_MAP.set(w, idx);
+});
+
 const CATEGORY_BLUFFS: Record<string, string[]> = {
-  Food: ['hungry', 'dinner', 'plate', 'kitchen', 'lunch', 'snack', 'share', 'menu', 'hot', 'table'],
+  Food: ['hungry', 'dinner', 'plate', 'kitchen', 'lunch', 'snack', 'share', 'menu', 'table', 'waiting'],
   Fruits: ['sweet', 'juicy', 'summer', 'bowl', 'market', 'fresh', 'green', 'tree', 'morning', 'snack'],
   Drinks: ['cold', 'cup', 'morning', 'cafe', 'ice', 'glass', 'thirst', 'break', 'table', 'pour'],
-  Animals: ['wild', 'forest', 'fast', 'nature', 'zoo', 'night', 'trail', 'quiet', 'big', 'flock'],
+  Animals: ['wild', 'forest', 'fast', 'nature', 'zoo', 'night', 'trail', 'quiet', 'flock', 'tracks'],
   Pets: ['home', 'couch', 'walk', 'nap', 'friend', 'treat', 'floor', 'door', 'morning', 'yard'],
   Places: ['weekend', 'crowded', 'ticket', 'trip', 'map', 'visit', 'loud', 'line', 'city', 'late'],
   Countries: ['flight', 'map', 'travel', 'flag', 'trip', 'coast', 'summer', 'visit', 'border', 'city'],
@@ -93,10 +136,10 @@ const CATEGORY_BLUFFS: Record<string, string[]> = {
   Space: ['night', 'dark', 'star', 'sky', 'far', 'science', 'quiet', 'earth', 'dream', 'moon'],
 };
 
-/** Lightweight English stemmer to catch plurals and derivational variants (cook/cookery, festivity/festino). */
+/** Lightweight English stemmer to catch plurals and derivational variants (cook/cookery, festivity/festino, hungry/hungrier). */
 export function stemWord(raw: string): string {
   let w = raw.toLowerCase().replace(/[^a-z]/g, '');
-  for (const suf of ['keepers', 'keeper', 'ings', 'ing', 'ers', 'ies', 'ied', 'ity', 'ery', 'ino', 'ed', 'es', 'er', 'ly', 's', 'y']) {
+  for (const suf of ['keepers', 'keeper', 'ings', 'ing', 'ers', 'ies', 'ied', 'ier', 'iest', 'ity', 'ery', 'ino', 'ed', 'es', 'er', 'ly', 's', 'y']) {
     if (w.length > suf.length + 2 && w.endsWith(suf)) {
       w = w.slice(0, -suf.length);
       break;
@@ -132,14 +175,23 @@ export function isTooSimilar(aRaw: string, bRaw: string): boolean {
   return levenshtein(a, b) <= maxDist;
 }
 
+export function areSemanticallyDuplicate(aRaw: string, bRaw: string): boolean {
+  if (isTooSimilar(aRaw, bRaw)) return true;
+  const a = aRaw.toLowerCase().replace(/[^a-z]/g, '');
+  const b = bRaw.toLowerCase().replace(/[^a-z]/g, '');
+  const ga = SYNONYM_MAP.get(a) ?? SYNONYM_MAP.get(stemWord(a));
+  const gb = SYNONYM_MAP.get(b) ?? SYNONYM_MAP.get(stemWord(b));
+  return ga !== undefined && ga === gb;
+}
+
 export function isCommonClueWord(w: string): boolean {
   const low = w.toLowerCase();
   if (!/^[a-z]{3,10}$/.test(low)) return false;
-  if (BANNED_WORDS.has(low)) return false;
+  if (BANNED_WORDS.has(low) || hasProfanity(low)) return false;
   return true;
 }
 
-/** In-memory cache of free Datamuse word associations with frequency filtering (f >= 2.0). */
+/** In-memory cache of free Datamuse word associations with frequency filtering (f >= 2.0) and synonym rejection. */
 const assocCache = new Map<string, string[]>();
 
 async function fetchAssociations(seed: string): Promise<string[]> {
@@ -148,7 +200,7 @@ async function fetchAssociations(seed: string): Promise<string[]> {
   const hit = assocCache.get(key);
   if (hit) return hit;
   try {
-    const res = await fetch(`https://api.datamuse.com/words?ml=${encodeURIComponent(key)}&md=f&max=36`, {
+    const res = await fetch(`https://api.datamuse.com/words?ml=${encodeURIComponent(key)}&md=f&max=40`, {
       signal: AbortSignal.timeout(2500),
     });
     if (!res.ok) return [];
@@ -156,10 +208,11 @@ async function fetchAssociations(seed: string): Promise<string[]> {
     const words = data
       .filter((d) => {
         const w = (d.word ?? '').trim().toLowerCase();
-        if (!isCommonClueWord(w) || isTooSimilar(w, key)) return false;
+        if (!isCommonClueWord(w) || areSemanticallyDuplicate(w, key)) return false;
+        if (d.tags?.includes('syn')) return false; // reject direct synonyms (Hungry->craving/starved, Smile->grin)
         const fTag = d.tags?.find((t) => t.startsWith('f:'));
         const freq = fTag ? parseFloat(fTag.slice(2)) : 0;
-        return freq >= 2.0;
+        return freq >= 2.5;
       })
       .map((d) => d.word!.trim().toLowerCase());
     if (words.length) assocCache.set(key, words);
@@ -219,22 +272,22 @@ async function callFreeLLM(prompt: string): Promise<string | null> {
   return null;
 }
 
-function validateClueCandidate(raw: string, secretWord: string | null, usedClues: string[]): string | null {
+export function validateClueCandidate(raw: string, secretWord: string | null, usedClues: string[]): string | null {
   const one = cleanText(raw, 24).split(/\s+/)[0]?.replace(/^["'`.,!?]+|["'`.,!?]+$/g, '').toLowerCase();
   if (!one || !isCommonClueWord(one)) return null;
   if (secretWord) {
-    if (clueGivesAwayWord(one, secretWord) || isTooSimilar(one, secretWord)) return null;
+    if (clueGivesAwayWord(one, secretWord) || areSemanticallyDuplicate(one, secretWord)) return null;
   }
   for (const prev of usedClues) {
-    if (isTooSimilar(one, prev)) return null;
+    if (areSemanticallyDuplicate(one, prev)) return null;
   }
   return one;
 }
 
-/** Ensures bots never leak their role, secret word, or category in chat. */
+/** Ensures bots never leak their role, secret word, or category, and never use profanity in chat. */
 export function safeBotChat(line: string, secretWord: string | null): string | null {
   const cleaned = cleanText(line.replace(/^["']|["']$/g, ''), 110);
-  if (!cleaned) return null;
+  if (!cleaned || hasProfanity(cleaned)) return null;
   const low = cleaned.toLowerCase();
   if (secretWord && (clueGivesAwayWord(cleaned, secretWord) || low.includes(stemWord(secretWord)))) return null;
   if (/(my word is|secret word is|i am the imposter|i'm the imposter|im the imposter|the category is)/i.test(low)) return null;
@@ -244,32 +297,32 @@ export function safeBotChat(line: string, secretWord: string | null): string | n
 /** Generates a thoughtful, indirect, common-vocabulary 1-word clue for a bot. */
 export async function generateBotClue(ctx: BotClueCtx): Promise<string> {
   const usedClues = ctx.cluesSoFar.map((c) => c.text);
+  const guardWord = ctx.forbiddenWord ?? ctx.word;
   const history = ctx.cluesSoFar.map((c) => `${c.name}: "${c.text}"`).join(', ') || 'none yet';
 
   const prompt = ctx.role === 'crew'
     ? `You are playing Imposter Guys as "${ctx.botName}". Secret word: "${ctx.word}" (category: ${ctx.category}). Clues so far: ${history}.
 Rule: Give a thoughtful indirect association a smart human would say — connected, but not a definition, synonym, or obvious feature.
-Examples: House->family, Thunder->cloud, Librarian->silence, Kitchen->hungry.
-Not too easy (Kitchen->cooking), not obscure (Kitchen->culina/refectory/scullery).
-Reply with ONLY ONE common everyday lowercase English word (3-10 letters, no spaces, never "${ctx.word}" or any variant/stem of previous clues).`
+Examples: House->family, Thunder->cloud, Librarian->silence, Kitchen->hungry, Hungry->fridge/empty/waiting.
+REJECT direct synonyms (Hungry->craving/starved, Smile->grin, Picture->photograph, Empty->hollow) and obscure words (culina/refectory/scullery).
+Reply with ONLY ONE common everyday lowercase English word (3-10 letters, no spaces, never "${ctx.word}" or any synonym/stem of previous clues).`
     : ctx.cluesSoFar.length === 0
-      ? `You are the IMPOSTER in Imposter Guys as "${ctx.botName}". You are going FIRST (no clues yet) and only know the category is "${ctx.category}". Reply with ONLY ONE common everyday lowercase English word (3-10 letters, no spaces) that fits "${ctx.category}" naturally without sounding robotic.`
-      : `You are the IMPOSTER in Imposter Guys as "${ctx.botName}". You only know the category is "${ctx.category}". Clues so far: ${history}. Deduce the likely topic from the clues and give ONE common everyday lowercase English word (3-10 letters, no spaces, not obscure, not too obvious, no duplicate/stem of previous clues) in the same similarity band to blend in.`;
+      ? `You are the IMPOSTER in Imposter Guys as "${ctx.botName}". You are going FIRST (no clues yet) and only know the category is "${ctx.category}". Reply with ONLY ONE common everyday lowercase English word (3-10 letters, no spaces) that fits "${ctx.category}" naturally.`
+      : `You are the IMPOSTER in Imposter Guys as "${ctx.botName}". You only know the category is "${ctx.category}". Clues so far: ${history}. Deduce the likely topic from the clues and give ONE common everyday lowercase English word (3-10 letters, no spaces, not obscure, not a synonym/duplicate of previous clues) in the same similarity band to blend in.`;
 
   if (ctx.allowLLM !== false) {
     const ai = await callFreeLLM(prompt);
     if (ai) {
-      const cleaned = validateClueCandidate(ai, ctx.word, usedClues);
+      const cleaned = validateClueCandidate(ai, guardWord, usedClues);
       if (cleaned) return cleaned;
     }
   }
 
-  // Zero-key smart association engine (Datamuse frequency-filtered + curated hints)
+  // Zero-key smart association engine (Datamuse indirect associations + curated hints)
   const pool: string[] = [];
   if (ctx.role === 'crew' && ctx.word) {
     const assoc = await fetchAssociations(ctx.word);
-    // Prefer mid-band indirect associations (indices 2..18) over top obvious synonyms
-    pool.push(...assoc.slice(2, 18), ...assoc.slice(0, 2));
+    pool.push(...assoc.slice(2, 20), ...assoc.slice(0, 2));
     const h = hintFor(ctx.word);
     if (h) pool.push(...h.split(/\s+/));
   } else {
@@ -285,12 +338,12 @@ Reply with ONLY ONE common everyday lowercase English word (3-10 letters, no spa
   }
 
   const valid = pool
-    .map((w) => validateClueCandidate(w, ctx.word, usedClues))
+    .map((w) => validateClueCandidate(w, guardWord, usedClues))
     .filter((w): w is string => !!w);
 
   if (valid.length) return valid[Math.floor(Math.random() * Math.min(valid.length, 6))];
   const catFallback = (CATEGORY_BLUFFS[ctx.category] ?? ['morning', 'weekend', 'story', 'crowd', 'family', 'quiet'])
-    .map((w) => validateClueCandidate(w, ctx.word, usedClues))
+    .map((w) => validateClueCandidate(w, guardWord, usedClues))
     .filter((w): w is string => !!w);
   return catFallback[Math.floor(Math.random() * catFallback.length)] ?? 'evening';
 }
@@ -315,11 +368,11 @@ Rules:
 - Reply directly to them in 1 short casual message (max 12 words).
 - If they asked you to explain your clue, defend how it connects without saying the secret word.
 - If they wrote in Hinglish/Indian English (e.g. bhai, yaar, pakka, jhoot, kyun, bata), understand it and reply naturally (light Hinglish allowed).
-- NEVER reveal the secret word, your role, or the category.
+- NEVER reveal the secret word, your role, or the category. Never use profanity.
 - Do NOT praise clues you plan to vote against.`
     : `You are "${ctx.botName}" (${tone}) in Imposter Guys (${ctx.role === 'crew' ? `secret word "${ctx.word}"` : `IMPOSTER, category "${ctx.category}"`}).
 Clues: ${clueSummary}. Chat so far: ${chatSummary}.
-Write 1 fresh, specific, casual chat message (max 11 words) reacting to the actual clues or chat. Be honestly suspicious of weak clues. NEVER repeat earlier chat lines, and NEVER reveal the secret word or your role.`;
+Write 1 fresh, specific, casual chat message (max 11 words) reacting to the actual clues or chat. Be honestly suspicious of weak clues. NEVER repeat earlier chat lines, never use profanity, and NEVER reveal the secret word or your role.`;
 
   if (ctx.allowLLM !== false) {
     const ai = await callFreeLLM(prompt);
@@ -332,7 +385,6 @@ Write 1 fresh, specific, casual chat message (max 11 words) reacting to the actu
     }
   }
 
-  // Contextual fallback (never repeats usedLines in the room)
   const pickFresh = (options: string[]): string | null => {
     const fresh = options.filter((o) => !ctx.usedLines?.has(o.toLowerCase()));
     if (!fresh.length) return null;
@@ -349,6 +401,7 @@ Write 1 fresh, specific, casual chat message (max 11 words) reacting to the actu
       const dodge = pickFresh([
         hinglish ? `haha nice try ${sender}, word nahi bataunga` : `nice try ${sender}, not leaking the word lol`,
         `bro ${sender} really asked for the word 😭`,
+        `${sender} trying to speedrun the round huh`,
       ]);
       return dodge ? { text: dodge, emote: 'laugh' } : null;
     }
@@ -358,7 +411,7 @@ Write 1 fresh, specific, casual chat message (max 11 words) reacting to the actu
       const def = pickFresh(
         hinglish
           ? [`arre ${sender} "${myClue}" bilkul fit hai, dhyaan se soch`, `bhai ${sender} main crew hoon pakka, "${myClue}" makes sense`]
-          : [`${sender} think about "${myClue}" for a sec, it connects`, `not me ${sender}! "${myClue}" fits if you think indirectly`],
+          : [`${sender} think about "${myClue}" for a sec, it connects`, `not me ${sender}! "${myClue}" fits if you think indirectly`, `${sender} "${myClue}" is a classic indirect clue, trust`],
       );
       return def ? { text: def, emote: 'innocent' } : null;
     }
@@ -367,7 +420,7 @@ Write 1 fresh, specific, casual chat message (max 11 words) reacting to the actu
       const reply = pickFresh(
         hinglish
           ? [`haan ${sender}, ${accused.name} ka "${accused.text}" thoda ajeeb tha`, `wait ${sender} sach mein ${accused.name} lag raha hai?`]
-          : [`fair point ${sender}, "${accused.text}" from ${accused.name} was shaky`, `hmm ${sender}, ${accused.name} is definitely on my radar now`],
+          : [`fair point ${sender}, "${accused.text}" from ${accused.name} was shaky`, `hmm ${sender}, ${accused.name} is definitely on my radar now`, `wait ${sender} why ${accused.name} though?`],
       );
       return reply ? { text: reply, emote: 'hmm' } : null;
     }
@@ -389,17 +442,19 @@ Write 1 fresh, specific, casual chat message (max 11 words) reacting to the actu
         `${pick.name} can you explain "${pick.text}"?`,
         `idk "${pick.text}" from ${pick.name} feels stretched`,
         `${pick.name} why "${pick.text}" though?`,
+        `not convinced by "${pick.text}" from ${pick.name}`,
       ]
     : [
         `everyone's clues are close this round, hard read`,
         `${pick.name} played "${pick.text}" safe, watching closely`,
         `honestly two people look equally sus right now`,
+        `careful, don't vote too fast this round`,
       ];
   const line = pickFresh(pool);
   return line ? { text: line, emote: looksOff ? 'hmm' : undefined } : null;
 }
 
-/** Extracts chat accusations/persuasion signals per candidate name. */
+/** Extracts capped chat accusations/persuasion signals per candidate name (max +1.3). */
 export function scoreChatPersuasion(
   candidates: { id: string; name: string }[],
   recentChat: { name: string; text: string }[],
@@ -416,41 +471,51 @@ export function scoreChatPersuasion(
       if (!low.includes(c.name.toLowerCase())) continue;
       const entry = map.get(c.id)!;
       if (accuseRe.test(low)) {
-        entry.score += 1.4;
-        entry.reason = 'called out in chat';
+        entry.score = Math.min(1.3, entry.score + 0.65);
+        entry.reason = 'swayed by table talk';
       } else if (defendRe.test(low)) {
-        entry.score -= 0.6;
+        entry.score = Math.max(-0.6, entry.score - 0.4);
       } else {
-        entry.score += 0.4;
+        entry.score = Math.min(1.3, entry.score + 0.2);
       }
     }
   }
   return map;
 }
 
-/** Picks a smart, persuadable vote target + human-readable reason. */
-export async function generateBotVote(ctx: BotVoteCtx): Promise<{ targetId: string; reason: string } | null> {
+function pickUniqueReason(candidates: string[], usedReasons?: Set<string>): string {
+  const fresh = candidates.find((r) => !usedReasons?.has(r.toLowerCase()));
+  const chosen = fresh ?? candidates[0];
+  usedReasons?.add(chosen.toLowerCase());
+  return chosen;
+}
+
+/** Picks a smart, capped-persuadable vote target + non-repetitive human-readable reason. */
+export async function generateBotVote(ctx: BotVoteCtx): Promise<{ targetId: string; reason: string; flippedByChat?: boolean } | null> {
   if (!ctx.candidates.length) return null;
   const summary = ctx.candidates.map((c) => `${c.name} (id:${c.id}): [${c.clues.join(', ')}]`).join('; ');
   const chatSummary = ctx.recentChat.slice(-8).map((c) => `${c.name}: ${c.text}`).join(' | ') || 'none';
 
   const prompt = ctx.role === 'crew'
     ? `You are "${ctx.botName}" voting in Imposter Guys. Secret word: "${ctx.word}" (${ctx.category}). Candidates: ${summary}. Chat: ${chatSummary}.
-Compare each candidate's clues against "${ctx.word}", AND consider strong arguments made in chat. If evidence is close, you can be swayed by chat.
-Reply with JSON only: {"id":"<candidate_id>","reason":"<short 4-7 word reason, e.g. 'clue was too vague'>"}`
+Compare each candidate's clues against "${ctx.word}". Clue evidence matters most; only let chat sway you if two candidates are equally close.
+Reply with JSON only: {"id":"<candidate_id>","reason":"<unique short 4-7 word reason>"}`
     : `You are the IMPOSTER "${ctx.botName}" trying to blend in. Category: "${ctx.category}". Candidates: ${summary}. Chat: ${chatSummary}.
 Pick a non-imposter candidate who looks plausible to vote for.
-Reply with JSON only: {"id":"<candidate_id>","reason":"<short 4-7 word reason>"}`;
+Reply with JSON only: {"id":"<candidate_id>","reason":"<unique short 4-7 word reason>"}`;
 
   if (ctx.allowLLM !== false) {
     const ai = await callFreeLLM(prompt);
     if (ai) {
       const match = ctx.candidates.find((c) => ai.includes(c.id));
       if (match) {
-        let reason = 'clues felt off';
+        let reason = pickUniqueReason([`${match.name}'s clues felt off`, `suspected ${match.name}'s wording`, `weakest connection to word`], ctx.usedReasons);
         try {
           const j = JSON.parse(ai.replace(/```json|```/g, '').trim()) as { reason?: string };
-          if (j.reason) reason = cleanText(j.reason, 48);
+          if (j.reason && !ctx.usedReasons?.has(j.reason.toLowerCase())) {
+            reason = cleanText(j.reason, 48);
+            ctx.usedReasons?.add(reason.toLowerCase());
+          }
         } catch { /* ignore */ }
         return { targetId: match.id, reason };
       }
@@ -461,7 +526,12 @@ Reply with JSON only: {"id":"<candidate_id>","reason":"<short 4-7 word reason>"}
     const crew = ctx.candidates.filter((c) => !ctx.imposterIds.has(c.id));
     const pool = crew.length ? crew : ctx.candidates;
     const pick = pool[Math.floor(Math.random() * pool.length)];
-    return { targetId: pick.id, reason: pick.clues[0] ? `'${pick.clues[0]}' felt off` : 'blending in' };
+    const reason = pickUniqueReason([
+      pick.clues[0] ? `'${pick.clues[0]}' felt off` : 'quiet in discussion',
+      `gut feeling on ${pick.name}`,
+      `${pick.name} played it too safe`,
+    ], ctx.usedReasons);
+    return { targetId: pick.id, reason };
   }
 
   const wordAssoc = ctx.word ? new Set((await fetchAssociations(ctx.word)).map((w) => w.toLowerCase())) : new Set<string>();
@@ -470,27 +540,44 @@ Reply with JSON only: {"id":"<candidate_id>","reason":"<short 4-7 word reason>"}
   const chatSignals = scoreChatPersuasion(ctx.candidates, ctx.recentChat);
 
   const scored = ctx.candidates.map((c) => {
-    let susScore = Math.random() * 0.9;
-    let reason = 'best guess';
+    let clueScore = Math.random() * 0.9;
+    let clueReason = `${c.name} seemed unsure`;
     for (const cl of c.clues) {
       const low = cl.toLowerCase();
-      if (cl === '…' || low.length < 3) { susScore += 3.5; reason = `'${cl}' made no sense`; }
-      else if (bluffs.has(low)) { susScore += 2.0; reason = `'${cl}' was too vague`; }
-      else if (wordAssoc.has(low) || hintWords.has(low)) { susScore -= 1.8; }
-      else if (wordAssoc.size > 0) { susScore += 1.5; reason = `'${cl}' didn't fit`; }
+      if (cl === '…' || low.length < 3) { clueScore += 3.5; clueReason = `'${cl}' made no sense`; }
+      else if (bluffs.has(low)) { clueScore += 2.0; clueReason = `'${cl}' was too vague`; }
+      else if (wordAssoc.has(low) || hintWords.has(low)) { clueScore -= 1.8; }
+      else if (wordAssoc.size > 0) { clueScore += 1.5; clueReason = `'${cl}' didn't fit`; }
     }
     const chat = chatSignals.get(c.id);
-    if (chat && chat.score > 0) {
-      susScore += chat.score;
-      if (chat.score >= 1.4 && chat.reason) reason = chat.reason;
-    }
-    return { id: c.id, susScore, reason };
+    const chatBoost = chat ? chat.score : 0;
+    return { id: c.id, name: c.name, clueScore, totalScore: clueScore + chatBoost, clueReason, chatBoost };
   });
-  scored.sort((a, b) => b.susScore - a.susScore);
+
+  const byClue = [...scored].sort((a, b) => b.clueScore - a.clueScore);
+  const byTotal = [...scored].sort((a, b) => b.totalScore - a.totalScore);
+
+  // Only allow chat persuasion to flip the vote when clue evidence is close AND flip cap allows it
+  const clueGap = byClue.length >= 2 ? byClue[0].clueScore - byClue[1].clueScore : 99;
+  const chatFlipped = byTotal[0].id !== byClue[0].id;
+  if (chatFlipped && (!ctx.allowChatFlip || clueGap >= 1.8)) {
+    const reason = pickUniqueReason([byClue[0].clueReason, `${byClue[0].name}'s clue was weakest`], ctx.usedReasons);
+    return { targetId: byClue[0].id, reason, flippedByChat: false };
+  }
+
+  if (chatFlipped) {
+    const reason = pickUniqueReason([
+      `swayed by chat on ${byTotal[0].name}`,
+      `table talk pointed at ${byTotal[0].name}`,
+    ], ctx.usedReasons);
+    return { targetId: byTotal[0].id, reason, flippedByChat: true };
+  }
 
   // Human error rate when evidence is close/weak
-  if (scored.length >= 2 && scored[0].susScore - scored[1].susScore < 1.2 && Math.random() < 0.3) {
-    return { targetId: scored[1].id, reason: scored[1].reason };
+  if (byClue.length >= 2 && clueGap < 1.2 && Math.random() < 0.3) {
+    const reason = pickUniqueReason([byClue[1].clueReason, `toss-up between clues`], ctx.usedReasons);
+    return { targetId: byClue[1].id, reason };
   }
-  return { targetId: scored[0].id, reason: scored[0].reason };
+  const reason = pickUniqueReason([byClue[0].clueReason, `weakest link in round`], ctx.usedReasons);
+  return { targetId: byClue[0].id, reason };
 }

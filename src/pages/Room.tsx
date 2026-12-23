@@ -184,9 +184,9 @@ export function Room({ code }: { code: string }) {
         else if (p.ready) { tag = 'READY'; tagKind = 'good'; }
         if (p.ready && p.id !== s.hostId) anim = 'dance';
       } else if (s.phase === 'reveal') anim = 'think';
-      else if (s.phase === 'clues') { anim = p.id === turnId ? 'talk' : 'idle'; if (p.id === turnId) { tag = 'SPEAKING'; tagKind = 'pink'; } }
-      else if (s.phase === 'discussion') anim = (['sus', 'think', 'nervous'] as const)[i % 3]; // deliberately role-independent
-      else if (s.phase === 'voting') { anim = p.voted ? 'idle' : 'think'; if (p.voted) { tag = 'VOTED'; tagKind = 'good'; } }
+      else if (s.phase === 'clues') { anim = p.id === turnId ? 'talk' : 'idle'; if (p.id === turnId) { tag = p.isBot ? '🤖 AI BOT' : 'SPEAKING'; tagKind = 'pink'; } }
+      else if (s.phase === 'discussion') { anim = (['sus', 'think', 'nervous'] as const)[i % 3]; if (p.isBot) { tag = '🤖 AI BOT'; tagKind = 'muted'; } }
+      else if (s.phase === 'voting') { anim = p.voted ? 'idle' : 'think'; if (p.voted) { tag = 'VOTED'; tagKind = 'good'; } else if (p.isBot) { tag = '🤖 AI BOT'; tagKind = 'muted'; } }
       else if (s.phase === 'results' && r && p.active) {
         const imp = r.imposterIds.includes(p.id);
         if (show.enabled && !show.revealed) {
@@ -194,17 +194,18 @@ export function Room({ code }: { code: string }) {
           if (show.count && show.votes[show.count-1]?.[1]===p.id) anim='shock';
         }
         else anim = imp ? (r.caughtIds.includes(p.id) ? 'defeat' : 'celebrate') : r.caught ? 'celebrate' : 'shock';
-        if (imp && !show.enabled) { tag = 'IMPOSTER'; tagKind = 'pink'; }
+        if (imp && !show.enabled) { tag = p.isBot ? '🤖 IMPOSTER' : 'IMPOSTER'; tagKind = 'pink'; }
+        else if (p.isBot && !show.enabled) { tag = '🤖 AI BOT'; tagKind = 'muted'; }
       }
       const rank = 1 + s.players.filter(other => other.score > p.score).length;
       if (s.matchOver) {
-        tag = undefined;
+        tag = p.isBot ? '🤖 AI BOT' : undefined;
         anim = rank === 1 ? 'celebrate' : rank <= 3 ? 'dance' : 'idle';
       }
       const stream = faces[p.id];
       const tally = show.votes.slice(0,show.count).filter(([,target])=>p.id===target).length;
       return {
-        rank: s.matchOver ? rank : undefined, id: p.id, look: p.look, name: me ? `${p.name} (you)` : p.name, tag, tagKind, anim,
+        rank: s.matchOver ? rank : undefined, id: p.id, look: p.look, name: me ? `${p.name} (you)` : p.isBot ? `🤖 ${p.name}` : p.name, tag, tagKind, anim,
         bubble: show.enabled ? (tally && !show.pause && !show.revealed ? tally+' vote'+(tally!==1?'s':'') : null) : s.phase === 'clues' || s.phase === 'discussion' || s.phase === 'voting' ? wordsOf(p.id) : s.phase === 'results' && rank <= 3 ? `#${rank}\u00a0·\u00a0${p.score}\u00a0pts` : null,
         face: me ? (camOn ? 'local' : null) : p.camOn && stream && !moderation.blocked.includes(p.id) ? stream : null,
         dim: !p.connected, glow: show.enabled ? (show.count>0 && !show.pause && show.votes[show.count-1]?.[1]===p.id) : s.matchOver ? rank === 1 : p.id === turnId || (s.phase === 'results' && !!r?.imposterIds.includes(p.id)),
@@ -252,7 +253,10 @@ export function Room({ code }: { code: string }) {
   if (show.enabled) return <Verdict s={s} v={show} />;
   const me = s.players.find((p) => p.id === s.you.id)!;
   const isHost = s.hostId === s.you.id;
-  const name = (id: string) => s.players.find((p) => p.id === id)?.name ?? known.current[id]?.name ?? 'Left player';
+  const name = (id: string) => {
+    const p = s.players.find((x) => x.id === id) ?? known.current[id];
+    return p ? (p.isBot ? `🤖 ${p.name}` : p.name) : 'Left player';
+  };
   const turnId = s.turnOrder[s.turnIndex];
   const inviteUrl = `${location.origin}/play/online?join=${s.code}`;
   const copy = async (text: string, msg: string) => {
@@ -817,7 +821,7 @@ function VotePanel({ s }: { s: PublicState }) {
           <button key={p.id} className={`vote-btn${voted === p.id ? ' on' : ''}`} disabled={!!voted} data-vote={p.name}
             onClick={() => { sound.play('vote'); net.send({ t: 'vote', target: p.id }); }}>
             <ColorDot hex={colorOf(p.look.color).hex} />
-            <span>{p.name}<small>{s.clues.filter((c) => c.playerId === p.id).map((c) => c.text).join(' · ')}</small></span>
+            <span>{p.isBot ? `🤖 ${p.name}` : p.name}{p.isBot && <small className="chip" style={{ fontSize: 10, padding: '1px 5px', marginLeft: 4 }}>AI BOT</small>}<small>{s.clues.filter((c) => c.playerId === p.id).map((c) => c.text).join(' · ')}</small></span>
           </button>
         ))}
       </div>
@@ -938,7 +942,10 @@ function Chat({ s, open, onClose }: { s: PublicState; open: boolean; onClose: ()
       <div className="row"><h3 className="grow">Table talk</h3>{open && <button className="icon-btn" style={{ width: 34, height: 34 }} aria-label="Close chat" onClick={() => { window.scrollTo(0, 0); onClose(); }}>{Icon.close}</button>}</div>
       <div className="log" ref={log} aria-live="polite">
         {!s.chat.length && <span className="muted">Say hi, accuse someone, deny everything.</span>}
-        {s.chat.filter((c) => !isBlocked(c.from)).map((c) => <div key={c.id}><b style={{ color: colorOf(s.players.find((p) => p.id === c.from)?.look.color ?? '').hex, WebkitTextStroke: '0.4px var(--ink)' }}>{c.name}:</b> {c.text}</div>)}
+        {s.chat.filter((c) => !isBlocked(c.from)).map((c) => {
+          const sender = s.players.find((p) => p.id === c.from);
+          return <div key={c.id}><b style={{ color: colorOf(sender?.look.color ?? '').hex, WebkitTextStroke: '0.4px var(--ink)' }}>{sender?.isBot ? `🤖 ${c.name}` : c.name}:</b> {c.text}</div>;
+        })}
       </div>
       <div className="emotes">{EMOTES.map(([k, label]) => <button key={k} onClick={() => net.send({ t: 'emote', kind: k })}>{label}</button>)}</div>
       {matches.length > 0 && (

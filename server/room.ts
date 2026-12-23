@@ -6,7 +6,7 @@ import {
   type ChatLine, type ClientMsg, type ReportCode, type Clue, type Look, type Phase, type PublicState, type RoomSettings, type RoundResult, type ServerMsg,
 } from '../shared/types.ts';
 import { WORD_BANK, cleanText, clueGivesAwayWord, hintFor, pickWord, shuffle } from '../shared/words.ts';
-import { generateBotChat, generateBotClue, generateBotVote, pickBotName, pickPersonality, type BotPersonality } from './bot.ts';
+import { areSemanticallyDuplicate, generateBotChat, generateBotClue, generateBotVote, pickBotName, pickPersonality, type BotPersonality } from './bot.ts';
 
 type Send = (m: ServerMsg) => void;
 /** Closes the socket that currently owns a seat (used when it is replaced or the player is removed). */
@@ -94,6 +94,8 @@ export class Room {
   private llmCalls = 0;
   static readonly MAX_LLM_CALLS_PER_ROOM = 100;
   private usedBotLines = new Set<string>();
+  private usedVoteReasons = new Set<string>();
+  private chatFlippedBots = 0;
   private voteReasons = new Map<string, string>();
   private used = new Set<string>();
   private usedCustom = new Set<string>();
@@ -148,7 +150,7 @@ export class Room {
       this.broadcast();
       return existing;
     }
-    if (this.members.length >= MAX_ONLINE_PLAYERS) return { error: 'full', msg: 'That room is full.' };
+    if (this.members.length >= MAX_ONLINE_PLAYERS) return { error: 'full', msg: `This room is full (${MAX_ONLINE_PLAYERS}/${MAX_ONLINE_PLAYERS} players).` };
     let name = cleanText(input.name, 14) || 'Guy';
     const taken = (n: string) => this.members.some((m) => m.name.toLowerCase() === n.toLowerCase());
     for (let i = 2; taken(name); i++) name = `${name.replace(/ \d+$/, '').slice(0, 12)} ${i}`;
@@ -285,7 +287,7 @@ export class Room {
         break;
       case 'addBot': {
         if (!isHost || this.phase !== 'lobby') return;
-        if (this.members.length >= MAX_ONLINE_PLAYERS) return this.err(m, 'full', 'Room is full.');
+        if (this.members.length >= MAX_ONLINE_PLAYERS) return this.err(m, 'full', `This room is full (${MAX_ONLINE_PLAYERS}/${MAX_ONLINE_PLAYERS} players).`);
         const taken = new Set(this.members.map((p) => p.name.toLowerCase()));
         const bot: Member = {
           id: randomUUID(),
@@ -576,6 +578,8 @@ export class Room {
     this.clues = [];
     this.chat = [];
     this.usedBotLines.clear();
+    this.usedVoteReasons.clear();
+    this.chatFlippedBots = 0;
     this.votes.clear();
     this.voteReasons.clear();
     this.acks.clear();
@@ -636,13 +640,15 @@ export class Room {
           personality: current.personality,
           role,
           word: role === 'crew' ? this.word : null,
+          forbiddenWord: this.word,
           category: this.category ?? 'Things',
           cluesSoFar,
           allowLLM: this.canUseLLM(),
         }).then((clue) => {
           current.botState = undefined;
           if (this.closed || this.botGen !== gen || this.phase !== 'clues' || this.clueRound !== roundSnap || this.turnIndex !== idxSnap) return;
-          this.submitClue(current.id, clue, false);
+          const safeClue = clueGivesAwayWord(clue, this.word) || areSemanticallyDuplicate(clue, this.word) ? 'evening' : clue;
+          this.submitClue(current.id, safeClue, false);
         });
       });
     }
@@ -717,6 +723,8 @@ export class Room {
     this.phase = 'voting';
     this.votes.clear();
     this.voteReasons.clear();
+    this.usedVoteReasons.clear();
+    this.chatFlippedBots = 0;
     this.arm(this.settings.voteSecs * 1000, () => this.finish());
     const gen = this.botGen;
     const active = this.roundPlayers();
@@ -750,10 +758,13 @@ export class Room {
           category: this.category ?? 'Things',
           candidates,
           recentChat: this.chat.map((c) => ({ name: c.name, text: c.text })),
+          usedReasons: this.usedVoteReasons,
+          allowChatFlip: this.chatFlippedBots < 2,
           allowLLM: this.canUseLLM(),
         }).then((res) => {
           bot.botState = undefined;
           if (this.closed || this.botGen !== gen || this.phase !== 'voting' || !res) return;
+          if (res.flippedByChat) this.chatFlippedBots++;
           this.voteReasons.set(bot.id, res.reason);
           this.castVote(bot, res.targetId);
         });
@@ -814,10 +825,12 @@ export class Room {
     this.clues = [];
     this.chat = [];
     this.usedBotLines.clear();
+    this.usedVoteReasons.clear();
+    this.chatFlippedBots = 0;
     this.votes.clear();
     this.voteReasons.clear();
     this.result = null;
-    for (const m of this.members) { m.ready = false; m.active = false; }
+    for (const m of this.members) { m.ready = !!m.isBot; m.active = false; }
     this.broadcast();
   }
 

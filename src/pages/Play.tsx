@@ -132,11 +132,12 @@ export function OnlineSetup() {
             <svg key={refresh} width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"><path d="M20 10a8 8 0 1 0-1 7M20 4v6h-6" /></svg>
           </button>}
         </div>
-        {tab !== 'public' && <div className="row">
+        {tab !== 'public' && <><div className="row">
           <ColorDot hex={c.hex} />
           <input id="name" className="text grow" aria-label="Display name" maxLength={14} value={profile.name} placeholder="Your name" autoComplete="nickname" onChange={e => profileStore.set({ ...profile, name: e.target.value.slice(0, 14) })} />
           {tab === 'home' && <Btn size="small" onClick={() => navigate('/characters?back=online')}>Style</Btn>}
-        </div>}
+        </div>
+        {profile.name.length >= 14 && <small className="muted" style={{ fontSize: 11 }}>Max 14 characters</small>}</>}
         {tab === 'home' && <>
           {playNow && <Btn color="mint" size="big" block id="play-now" disabled={busy || !nameOk} onClick={() => { setRooms(null); setFailed(false); switchTab('public'); }}>Play Now</Btn>}
           <div className="online-actions">

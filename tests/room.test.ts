@@ -364,23 +364,53 @@ test('host can add and remove bots in lobby and start with bots', () => {
 });
 
 test('AI Bot filters: stem/Levenshtein near-duplicates, rare words, leak safety, and chat persuasion', async () => {
-  const { isTooSimilar, isCommonClueWord, safeBotChat, scoreChatPersuasion } = await import('../server/bot.ts');
+  const { isTooSimilar, isCommonClueWord, areSemanticallyDuplicate, validateClueCandidate, safeBotChat, scoreChatPersuasion } = await import('../server/bot.ts');
   assert.ok(isTooSimilar('cook', 'cookery'));
   assert.ok(isTooSimilar('festivity', 'festino'));
   assert.ok(isTooSimilar('storekeep', 'storekeeper'));
   assert.ok(isTooSimilar('skeleton', 'Skeleton'));
+  assert.equal(validateClueCandidate('hungry', 'Hungry', []), null);
+  assert.equal(validateClueCandidate('hungrier', 'Hungry', []), null);
+  assert.equal(validateClueCandidate('bastard', 'Pizza', []), null);
+  assert.ok(areSemanticallyDuplicate('smile', 'grin'));
+  assert.ok(areSemanticallyDuplicate('picture', 'photograph'));
+  assert.ok(areSemanticallyDuplicate('empty', 'hollow'));
   assert.ok(!isCommonClueWord('cenotaph'));
   assert.ok(!isCommonClueWord('cookroom'));
   assert.ok(!isCommonClueWord('festino'));
+  assert.ok(!isCommonClueWord('bastard'));
   assert.ok(isCommonClueWord('hungry'));
   assert.equal(safeBotChat('the secret word is Pizza', 'Pizza'), null);
   assert.equal(safeBotChat('i am the imposter', 'Pizza'), null);
+  assert.equal(safeBotChat('you bastard lol', 'Pizza'), null);
   assert.ok(safeBotChat('wait why did Pickle say that?', 'Pizza'));
   const scores = scoreChatPersuasion(
     [{ id: 'b1', name: 'Pickle' }, { id: 'b2', name: 'Mochi' }],
-    [{ name: 'Praneeth', text: 'Pickle is sus, vote Pickle' }, { name: 'Mochi', text: 'Pickle explain that clue' }],
+    [
+      { name: 'Praneeth', text: 'Pickle is sus, vote Pickle' },
+      { name: 'Mochi', text: 'Pickle explain that clue' },
+      { name: 'Coco', text: 'Pickle is imposter vote Pickle' },
+    ],
   );
   assert.ok((scores.get('b1')?.score ?? 0) > (scores.get('b2')?.score ?? 0));
+  assert.ok((scores.get('b1')?.score ?? 0) <= 1.3, 'chat persuasion is capped');
+});
+
+test('bots auto-ready after rankings -> lobby', () => {
+  const t = setup(1, { timeScale: 0.01 });
+  t.room.handle(t.members[0], { t: 'addBot' });
+  t.room.handle(t.members[0], { t: 'addBot' });
+  t.room.handle(t.members[0], { t: 'start' });
+  for (const m of t.room.members) if (!m.isBot) t.room.handle(m, { t: 'ack' });
+  t.room.handle(t.members[0], { t: 'skip' }); // to clues -> discussion/voting
+  while (t.room.phase === 'clues') { const id = t.room.turnOrder[t.room.turnIndex]; t.room.handle(t.room.get(id)!, { t: 'clue', text: 'alpha' }); }
+  if (t.room.phase === 'discussion') t.room.handle(t.members[0], { t: 'skip' });
+  const target = t.room.members.find((m) => m.id !== t.members[0].id)!.id;
+  for (const m of t.room.members) t.room.handle(m, { t: 'vote', target: m.id === target ? t.members[0].id : target });
+  assert.equal(t.room.phase, 'results');
+  t.room.handle(t.members[0], { t: 'lobby' });
+  assert.equal(t.room.phase, 'lobby');
+  assert.ok(t.room.members.filter((m) => m.isBot).every((b) => b.ready), 'bots stay ready on return to lobby');
 });
 
 test('8-player AI Bot room closes cleanly when last human leaves and clears chat on next game', () => {
