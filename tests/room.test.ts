@@ -349,3 +349,16 @@ test('words: large list, every word has a hint, no repeats, no category twice in
     lastCat = w.category;
   }
 });
+
+test('host can add and remove bots in lobby and start with bots', () => {
+  const t = setup(1, { timeScale: 0.01 });
+  t.room.handle(t.members[0], { t: 'addBot' });
+  t.room.handle(t.members[0], { t: 'addBot' });
+  assert.equal(t.room.members.length, 3);
+  const bots = t.state(0).players.filter((p) => p.isBot);
+  assert.equal(bots.length, 2);
+  t.room.handle(t.members[0], { t: 'start' });
+  assert.equal(t.room.phase, 'reveal');
+  t.room.handle(t.members[0], { t: 'removeBot', id: bots[0].id }); // ignored outside lobby
+  assert.equal(t.room.members.length, 3);
+});

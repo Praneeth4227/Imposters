@@ -49,6 +49,7 @@ export interface PublicPlayer {
   active: boolean;
   /** has locked a vote in (the target stays private until results) */
   voted: boolean;
+  isBot?: boolean;
 }
 
 export interface Clue { playerId: string; text: string; round: number; edited?: boolean }
@@ -105,6 +106,8 @@ export interface PublicState {
 export type ClientMsg =
   | { t: 'hello'; action: 'create' | 'join' | 'queue'; listed?: boolean; autoJoin?: boolean; code?: string; token: string; profile: string; name: string; look: Look; settings?: Partial<RoomSettings> }
   | { t: 'ready'; v: boolean }
+  | { t: 'addBot' }
+  | { t: 'removeBot'; id: string }
   | { t: 'look'; look: Look }
   | { t: 'cam'; on: boolean }
   | { t: 'mic'; on: boolean }

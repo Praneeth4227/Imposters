@@ -539,8 +539,16 @@ function LobbyPanel({ s, me, isHost, onMicCheck, onRules }: { s: PublicState; me
           <Btn size="small" id="rules" onClick={() => { click(); onRules(); }}>{isHost ? 'Rules' : 'How to play'}</Btn>
           <Btn size="small" id="mic-check" onClick={() => { click(); onMicCheck(); }}>Mic check</Btn>
           <Btn size="small" onClick={() => navigate(`/characters?back=${s.code}`)}>Customise</Btn>
+          {isHost && <Btn size="small" color="yellow" id="add-bot" disabled={s.players.length >= MAX_ONLINE_PLAYERS} onClick={() => net.send({ t: 'addBot' })}>+ Add bot</Btn>}
         </div>
       </div>
+      {isHost && s.players.some((p) => p.isBot) && (
+        <div className="row wrap" style={{ gap: 6 }}>
+          {s.players.filter((p) => p.isBot).map((b) => (
+            <button key={b.id} type="button" className="chip" title={`Remove ${b.name}`} onClick={() => { click(); net.send({ t: 'removeBot', id: b.id }); }}>{b.name} ×</button>
+          ))}
+        </div>
+      )}
       <RulesSummary s={s} />
       <div className="row wrap">
         {isHost

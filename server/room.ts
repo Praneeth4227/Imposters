@@ -1,11 +1,12 @@
 import { randomUUID } from 'node:crypto';
-import { sanitizeLook } from '../shared/cosmetics.ts';
+import { randomLook, sanitizeLook } from '../shared/cosmetics.ts';
 import { pickImposters, scoreRound } from '../shared/scoring.ts';
 import {
   DEFAULT_SETTINGS, MAX_ONLINE_PLAYERS, MIN_PLAYERS, REVEAL_SECS, maxImposters,
   type ChatLine, type ClientMsg, type ReportCode, type Clue, type Look, type Phase, type PublicState, type RoomSettings, type RoundResult, type ServerMsg,
 } from '../shared/types.ts';
 import { WORD_BANK, cleanText, clueGivesAwayWord, hintFor, pickWord, shuffle } from '../shared/words.ts';
+import { generateBotChat, generateBotClue, generateBotVote, pickBotName } from './bot.ts';
 
 type Send = (m: ServerMsg) => void;
 /** Closes the socket that currently owns a seat (used when it is replaced or the player is removed). */
@@ -23,6 +24,7 @@ export interface Member {
   micOn: boolean;
   score: number;
   active: boolean;
+  isBot?: boolean;
   send: Send | null;
   /** closes the socket that owns this seat */
   close: Close | null;
@@ -85,6 +87,7 @@ export class Room {
   result: RoundResult | null = null;
   notice: string | null = null;
   private timer: ReturnType<typeof setTimeout> | null = null;
+  private botTimers = new Set<ReturnType<typeof setTimeout>>();
   private used = new Set<string>();
   private usedCustom = new Set<string>();
   private customWords: string[] = [];
@@ -192,7 +195,7 @@ export class Room {
     m.send = null;
     m.connected = false;
     this.members.splice(idx, 1);
-    if (!this.members.length) return this.close();
+    if (!this.members.length || !this.members.some((p) => !p.isBot)) return this.close();
     this.reassignHost();
     const inRound = this.phase !== 'lobby' && this.phase !== 'results';
     if (inRound && m.active) {
@@ -216,8 +219,8 @@ export class Room {
 
   private reassignHost() {
     const host = this.get(this.hostId);
-    if (host?.connected) return;
-    const next = this.members.find((m) => m.connected);
+    if (host?.connected && !host.isBot) return;
+    const next = this.members.find((m) => m.connected && !m.isBot);
     if (next) this.hostId = next.id;
   }
 
@@ -225,8 +228,23 @@ export class Room {
     if (this.closed) return;
     this.closed = true;
     if (this.timer) clearTimeout(this.timer);
+    this.clearBotTimers();
     for (const m of this.members) if (m.dropTimer) clearTimeout(m.dropTimer);
     this.hooks.onEmpty(this);
+  }
+
+  private clearBotTimers() {
+    for (const t of this.botTimers) clearTimeout(t);
+    this.botTimers.clear();
+  }
+
+  private scheduleBot(ms: number, fn: () => void) {
+    const delay = Math.max(10, Math.round(ms * (this.hooks.timeScale ?? 1)));
+    const t = setTimeout(() => {
+      this.botTimers.delete(t);
+      if (!this.closed) fn();
+    }, delay);
+    this.botTimers.add(t);
   }
 
   get(id: string) { return this.members.find((m) => m.id === id); }
@@ -241,6 +259,37 @@ export class Room {
         if (this.phase !== 'lobby') return;
         m.ready = !!msg.v;
         break;
+      case 'addBot': {
+        if (!isHost || this.phase !== 'lobby') return;
+        if (this.members.length >= MAX_ONLINE_PLAYERS) return this.err(m, 'full', 'Room is full.');
+        const taken = new Set(this.members.map((p) => p.name.toLowerCase()));
+        const bot: Member = {
+          id: randomUUID(),
+          token: `bot-${randomUUID()}`,
+          profile: '',
+          name: pickBotName(taken),
+          look: randomLook(),
+          ready: true,
+          connected: true,
+          camOn: false,
+          micOn: false,
+          score: 0,
+          active: false,
+          isBot: true,
+          send: null,
+          close: null,
+          dropTimer: null,
+        };
+        this.members.push(bot);
+        break;
+      }
+      case 'removeBot': {
+        if (!isHost || this.phase !== 'lobby') return;
+        const bot = this.get(msg.id);
+        if (!bot?.isBot) return;
+        this.remove(bot, 'left');
+        return;
+      }
       case 'look':
         m.look = sanitizeLook(msg.look);
         break;
@@ -437,6 +486,7 @@ export class Room {
     if (this.timer) clearTimeout(this.timer);
     this.timer = null;
     this.deadline = null;
+    this.clearBotTimers();
   }
 
   private startRound() {
@@ -475,6 +525,14 @@ export class Room {
     this.round++;
     this.phase = 'reveal';
     this.arm(REVEAL_SECS * 1000, () => this.beginClues());
+    for (const p of players) {
+      if (!p.isBot) continue;
+      this.scheduleBot(700 + Math.random() * 900, () => {
+        if (this.phase !== 'reveal') return;
+        this.acks.add(p.id);
+        this.checkAcks();
+      });
+    }
     this.broadcast();
   }
 
@@ -502,6 +560,25 @@ export class Room {
     const secs = current?.connected ? this.settings.turnSecs : 6;
     const id = this.turnOrder[this.turnIndex];
     this.arm(secs * 1000, () => this.submitClue(id, '…', true));
+    if (current?.isBot) {
+      const roundSnap = this.clueRound;
+      const idxSnap = this.turnIndex;
+      const cluesSoFar = this.clues.map((c) => ({ name: this.get(c.playerId)?.name ?? 'Someone', text: c.text }));
+      const role: 'crew' | 'imposter' = this.imposters.has(current.id) ? 'imposter' : 'crew';
+      const delay = (role === 'imposter' ? 2200 : 1400) + Math.random() * 2000;
+      this.scheduleBot(delay, () => {
+        void generateBotClue({
+          botName: current.name,
+          role,
+          word: role === 'crew' ? this.word : null,
+          category: this.category ?? 'Things',
+          cluesSoFar,
+        }).then((clue) => {
+          if (this.closed || this.phase !== 'clues' || this.clueRound !== roundSnap || this.turnIndex !== idxSnap) return;
+          this.submitClue(current.id, clue, false);
+        });
+      });
+    }
     this.broadcast();
   }
 
@@ -539,6 +616,29 @@ export class Room {
     if (this.settings.discussSecs <= 0) return this.beginVoting();
     this.phase = 'discussion';
     this.arm(this.settings.discussSecs * 1000, () => this.beginVoting());
+    const bots = this.roundPlayers().filter((m) => m.isBot);
+    const clueList = this.clues.map((c) => ({ name: this.get(c.playerId)?.name ?? 'Someone', text: c.text }));
+    bots.forEach((bot, i) => {
+      if (i > 2 && Math.random() < 0.5) return; // keep chat natural, not spammy
+      this.scheduleBot(1600 + i * 1800 + Math.random() * 1600, () => {
+        if (this.closed || this.phase !== 'discussion') return;
+        const role: 'crew' | 'imposter' = this.imposters.has(bot.id) ? 'imposter' : 'crew';
+        void generateBotChat({
+          botName: bot.name,
+          role,
+          word: role === 'crew' ? this.word : null,
+          category: this.category ?? 'Things',
+          clues: clueList,
+          recentChat: this.chat.map((c) => ({ name: c.name, text: c.text })),
+        }).then((res) => {
+          if (this.closed || this.phase !== 'discussion' || !res) return;
+          this.chat.push({ id: this.chatId++, from: bot.id, name: bot.name, text: res.text });
+          if (this.chat.length > 40) this.chat.shift();
+          if (res.emote) for (const p of this.members) p.send?.({ t: 'emote', from: bot.id, kind: res.emote });
+          this.broadcast();
+        });
+      });
+    });
     this.broadcast();
   }
 
@@ -546,6 +646,33 @@ export class Room {
     this.phase = 'voting';
     this.votes.clear();
     this.arm(this.settings.voteSecs * 1000, () => this.finish());
+    const active = this.roundPlayers();
+    for (const bot of active) {
+      if (!bot.isBot) continue;
+      this.scheduleBot(1400 + Math.random() * 2800, () => {
+        if (this.closed || this.phase !== 'voting' || this.votes.has(bot.id)) return;
+        const role: 'crew' | 'imposter' = this.imposters.has(bot.id) ? 'imposter' : 'crew';
+        const candidates = active
+          .filter((p) => p.id !== bot.id)
+          .map((p) => ({
+            id: p.id,
+            name: p.name,
+            clues: this.clues.filter((c) => c.playerId === p.id).map((c) => c.text),
+          }));
+        void generateBotVote({
+          botId: bot.id,
+          botName: bot.name,
+          role,
+          imposterIds: this.imposters,
+          word: role === 'crew' ? this.word : null,
+          category: this.category ?? 'Things',
+          candidates,
+        }).then((targetId) => {
+          if (this.closed || this.phase !== 'voting' || !targetId) return;
+          this.castVote(bot, targetId);
+        });
+      });
+    }
     this.broadcast();
   }
 
@@ -621,7 +748,7 @@ export class Room {
       matchOver: this.matchOver,
       players: this.members.map((p) => ({
         id: p.id, name: p.name, look: p.look, ready: p.ready, connected: p.connected, camOn: p.camOn, micOn: p.micOn,
-        score: p.score, active: p.active, voted: this.phase === 'voting' && this.votes.has(p.id),
+        score: p.score, active: p.active, voted: this.phase === 'voting' && this.votes.has(p.id), ...(p.isBot ? { isBot: true } : {}),
       })),
       settings: this.settings,
       // the imposter only learns the category when hints are on
