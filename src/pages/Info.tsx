@@ -8,6 +8,18 @@ import { profileStore, settingsStore, toast, useStore } from '../lib/store';
 import { apiUrl } from '../lib/net';
 import { AMBIENT } from './Play';
 
+function LegalFooter() {
+  return (
+    <footer className="legal-footer" aria-label="Legal">
+      <a href="/privacy" onClick={(e) => { e.preventDefault(); click(); navigate('/privacy'); }}>Privacy Policy</a>
+      <span aria-hidden="true">·</span>
+      <a href="/terms" onClick={(e) => { e.preventDefault(); click(); navigate('/terms'); }}>Terms of Use</a>
+      <span aria-hidden="true">·</span>
+      <a href="/how" onClick={(e) => { e.preventDefault(); click(); navigate('/how'); }}>How to Play</a>
+    </footer>
+  );
+}
+
 export function HowTo() {
   useScene(AMBIENT);
   const steps: [string, string][] = [
@@ -54,6 +66,7 @@ export function HowTo() {
           <h3>Tips for sneaky Guys</h3>
           <p className="muted">Imposter: listen to the first clues before committing, echo the vibe, and never go first if you can help it. Crew: a clue that is too obvious hands the word to the imposter — and you can't use the word itself.</p>
         </div>
+        <LegalFooter />
       </div>
     </div>
   );
@@ -115,6 +128,7 @@ export function Leaderboard() {
               </div>
             ))}
         </div>
+        <LegalFooter />
       </div>
     </div>
   );
@@ -181,13 +195,14 @@ export function ProfilePage() {
             <h3>Next unlocks</h3>
             {!locked.length ? <div className="empty"><b>Everything unlocked!</b>You absolute legend.</div> : (
               <div className="list">
-                {locked.slice(0, 8).map((it) => (
+                {locked.slice(0, 5).map((it) => (
                   <div className="li" key={it.id + it.name}><span className="grow"><b>{it.name}</b></span><span className="chip">{it.unlock!.label}</span></div>
                 ))}
               </div>
             )}
           </div>
         </div>
+        <LegalFooter />
       </div>
     </div>
   );

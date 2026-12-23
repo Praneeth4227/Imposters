@@ -313,7 +313,7 @@ export class Stage {
     const zoom = (!this.tall ? this.spec.wideZoom : undefined) ?? this.spec.zoom ?? 1;
     const fit = (halfW: number, minDist: number) => Math.max(minDist, halfW / (TAN * this.aspect));
     if (mode === 'home') {
-      let d = this.tall ? fit(1.94, 7) : fit(4.0, 7.3);
+      let d = this.tall ? fit(2.15, 7) : fit(4.0, 7.3);
       const box = this.tall ? this.spec.box : undefined;
       if (box) {
         // the front Guy stands ~d away and is ~2.35 units tall with a hat: step back until it fits the strip

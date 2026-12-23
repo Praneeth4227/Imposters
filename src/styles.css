@@ -193,6 +193,12 @@ input[type=range] { accent-color: var(--pink); width: 150px; pointer-events: aut
 .home .facts { display: flex; gap: 8px; flex-wrap: wrap; }
 .face-demo { position: absolute; right: clamp(16px, 5vw, 70px); bottom: 26px; display: flex; flex-direction: column; align-items: flex-end; gap: 8px; max-width: 300px; text-align: right; }
 .face-demo .note { background: rgba(43,27,78,.82); color: #fff; padding: 8px 12px; border-radius: 14px; font-size: 13px; }
+.home-legal { position: absolute; left: clamp(14px, 3vw, 28px); bottom: calc(12px + var(--safe-b)); display: inline-flex; align-items: center; gap: 8px; padding: 5px 12px; border-radius: 999px; background: rgba(255,255,255,.78); border: 2px solid var(--ink); font-size: 12px; font-weight: 800; color: var(--ink); backdrop-filter: blur(6px); }
+.home-legal a { text-decoration: none; }
+.home-legal a:hover { text-decoration: underline; }
+.legal-footer { display: flex; justify-content: center; align-items: center; gap: 10px; padding: 6px 0 4px; font-size: 13px; font-weight: 800; color: var(--ink-soft); }
+.legal-footer a { text-decoration: none; }
+.legal-footer a:hover { color: var(--ink); text-decoration: underline; }
 .callout { position: absolute; pointer-events: none; font-family: var(--display); color: #fff; font-size: 16px; -webkit-text-stroke: 4px var(--ink); paint-order: stroke fill; transform: rotate(-6deg); animation: bob .9s ease-in-out infinite alternate; }
 
 /* ---------- generic content pages ---------- */

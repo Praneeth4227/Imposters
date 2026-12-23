@@ -87,6 +87,13 @@ export function Home() {
           <span aria-live="polite">{faceLabel}</span>
         </Btn>
       </div>
+      <footer className="home-legal pe" aria-label="Legal">
+        <a href="/privacy" onClick={(e) => { e.preventDefault(); click(); navigate('/privacy'); }}>Privacy</a>
+        <span aria-hidden="true">·</span>
+        <a href="/terms" onClick={(e) => { e.preventDefault(); click(); navigate('/terms'); }}>Terms</a>
+        <span aria-hidden="true">·</span>
+        <a href="/how" onClick={(e) => { e.preventDefault(); click(); navigate('/how'); }}>Rules</a>
+      </footer>
     </div>
   );
 }
