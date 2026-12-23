@@ -881,15 +881,10 @@ function ResultsPanel({ s, isHost, name, known, final, onRules }: { s: PublicSta
       {!final && <div className="votes-list" aria-label="Who voted for whom">
         {Object.keys(r.deltas).map((id) => (
           <div key={id} className={r.imposterIds.includes(r.votes[id]) ? 'hit' : ''}>
-            <b>{name(id)}</b> → {r.votes[id] ? name(r.votes[id]) : <i>no vote</i>}
-            {r.voteReasons?.[id] && <small className="muted"> — {r.voteReasons[id]}</small>}
-            {r.deltas[id] > 0 && <span className="delta">+{r.deltas[id]}</span>}
+            <b>{name(id)}</b> → {r.votes[id] ? name(r.votes[id]) : <i>no vote</i>} {r.deltas[id] > 0 && <span className="delta">+{r.deltas[id]}</span>}
           </div>
         ))}
       </div>}
-      {s.players.some((p) => p.isBot) && (
-        <p className="muted center" style={{ fontSize: 12 }}>Played with {s.players.filter((p) => p.isBot).length} AI Bot{s.players.filter((p) => p.isBot).length === 1 ? '' : 's'}</p>
-      )}
       <h3 className="center">{final ? 'Final rankings' : 'Rankings so far'}</h3>
       <div className="list" aria-label="Scoreboard">
         {board.map((p) => (

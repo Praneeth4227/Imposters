@@ -295,16 +295,16 @@ export class Stage {
         const inRow = Math.min(perRow, n - row * perRow);
         const col = i - row * perRow;
         // back rows stand clearly higher (stepped podiums) so their heads and names show above the front row
-        const x = (col - (inRow - 1) / 2) * (this.tall ? 1.38 : 1.65);
-        out.push({ x, y: 0.22 + row * (this.tall ? 2.65 : 2.95), z: 0.9 - row * 1.0 + (rows - 1) * 0.4, yaw: -x * 0.08, scale: 1 });
+        const x = (col - (inRow - 1) / 2) * (this.tall ? 1.38 : 1.78);
+        out.push({ x, y: 0.22 + row * (this.tall ? 2.55 : 2.15), z: 0.9 - row * 1.0 + (rows - 1) * 0.4, yaw: -x * 0.06, scale: 1 });
       }
     }
     return out;
   }
 
-  /** How many Guys stand side by side. Phones use two rows from 4 players up, so the group fills the screen instead of a thin strip. */
+  /** How many Guys stand side by side. Desktop uses 2 wide rows up to 15 players so characters fill the screen; phones stack compactly. */
   private perRow(n: number) {
-    if (!this.tall) return Math.min(5, n);
+    if (!this.tall) return n <= 5 ? n : Math.ceil(n / 2);
     return n <= 3 ? n : n <= 8 ? Math.ceil(n / 2) : 5;
   }
 
@@ -330,18 +330,20 @@ export class Stage {
       let halfW = 1.6, top = 2.2, zBack = 0;
       for (const a of this.actors.values()) { halfW = Math.max(halfW, Math.abs(a.slot.x) + 0.85); top = Math.max(top, a.slot.y + 2.3); zBack = Math.min(zBack, a.slot.z); }
       const n = this.actors.size;
-      // phones stack big groups in rows: step back a little per extra row so every head and name stays in view
       const rows = Math.ceil(n / this.perRow(n));
-      const d = Math.max(top / (2 * TAN * 0.55), fit(halfW, this.tall ? 7.8 : 5.6 + 0.42 * n)) * zoom * (1 + 0.12 * (rows - 1));
-      this.goalPos.set(0, 2.9 + top * 0.25, d + 1.2);
+      const baseMin = this.tall
+        ? (n <= 5 ? 6.6 : n <= 8 ? 7.4 : n <= 12 ? 8.2 : 9.0)
+        : (n <= 5 ? 4.9 : n <= 8 ? 6.2 : n <= 12 ? 7.4 : 8.6);
+      const d = Math.max(top / (2 * TAN * 0.58), fit(halfW, baseMin)) * zoom * (1 + 0.08 * (rows - 1));
+      this.goalPos.set(0, 2.5 + top * 0.24, d + 0.9);
       this.goalTarget.set(0, top * 0.42, zBack * 0.35);
       const box = this.spec.box;
       if (rows > 1 && box) {
-        const span = Math.max(0.22, box.bottom - box.top);
-        const pitch = this.tall ? 0.22 + (rows - 2) * 0.06 : 0.18 + (rows - 2) * 0.04;
-        const distance = Math.max(fit(halfW, 6) * (this.tall && rows > 2 ? 1.04 : 1), (top + 0.35) / (2 * TAN * span)) * zoom;
+        const span = Math.max(0.24, box.bottom - box.top);
+        const pitch = this.tall ? 0.20 + (rows - 2) * 0.05 : 0.16 + (rows - 2) * 0.04;
+        const distance = Math.max(fit(halfW, baseMin * 0.92), (top + 0.25) / (2 * TAN * span)) * zoom;
         this.goalTarget.set(0, top / 2, 0);
-        this.goalPos.set(0, top / 2 + distance * Math.sin(pitch), 1.5 + distance * Math.cos(pitch));
+        this.goalPos.set(0, top / 2 + distance * Math.sin(pitch), 1.3 + distance * Math.cos(pitch));
       }
       const f = this.spec.focus ? this.actors.get(this.spec.focus) : null;
       if (f && !this.tall && n <= 5 && !this.reduced) {
@@ -646,9 +648,9 @@ export class Stage {
         const x = (this.v.x * 0.5 + 0.5) * this.w;
         const y = (-this.v.y * 0.5 + 0.5) * this.h;
         if (a.label.classList.contains('crowded')) {
-          const spacing = this.tall ? 1.38 : 1.65;
+          const spacing = this.tall ? 1.38 : 1.78;
           const depth = a.pos.distanceTo(this.camera.position);
-          a.label.style.width = Math.max(24, Math.floor(spacing * this.h / (2 * TAN * depth)) - 6) + 'px';
+          a.label.style.width = Math.max(this.tall ? 68 : 96, Math.floor(spacing * this.h / (2 * TAN * depth)) - 6) + 'px';
         } else if (a.label.style.width) a.label.style.width = '';
         const anchorY = this.spec.namesBelow ? '4px' : '-100%';
         a.label.style.transform = `translate(-50%,${anchorY}) translate(${x.toFixed(1)}px,${y.toFixed(1)}px)`;
