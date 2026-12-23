@@ -903,7 +903,22 @@ function ResultsPanel({ s, isHost, name, known, final, onRules }: { s: PublicSta
 function Chat({ s, open, onClose }: { s: PublicState; open: boolean; onClose: () => void }) {
   const [text, setText] = useState('');
   const log = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
   useEffect(() => { log.current?.scrollTo(0, 1e6); }, [s.chat.length]);
+
+  const lastToken = text.split(/\s/).pop() ?? '';
+  const hasAt = lastToken.startsWith('@');
+  const query = (hasAt ? lastToken.slice(1) : lastToken).toLowerCase();
+  const matches = (hasAt || query.length >= 1)
+    ? s.players.filter((p) => p.id !== s.you.id && (query === '' ? hasAt : p.name.toLowerCase().startsWith(query) && p.name.toLowerCase() !== query))
+    : [];
+
+  const insertName = (playerName: string) => {
+    const prefix = text.slice(0, text.length - lastToken.length);
+    setText(`${prefix}${hasAt ? '@' : ''}${playerName} `);
+    inputRef.current?.focus();
+  };
+
   return (
     <div className={`chat panel glass ${open ? 'sheet' : 'float'}`} data-testid="chat">
       <div className="row"><h3 className="grow">Table talk</h3>{open && <button className="icon-btn" style={{ width: 34, height: 34 }} aria-label="Close chat" onClick={onClose}>{Icon.close}</button>}</div>
@@ -912,8 +927,17 @@ function Chat({ s, open, onClose }: { s: PublicState; open: boolean; onClose: ()
         {s.chat.filter((c) => !isBlocked(c.from)).map((c) => <div key={c.id}><b style={{ color: colorOf(s.players.find((p) => p.id === c.from)?.look.color ?? '').hex, WebkitTextStroke: '0.4px var(--ink)' }}>{c.name}:</b> {c.text}</div>)}
       </div>
       <div className="emotes">{EMOTES.map(([k, label]) => <button key={k} onClick={() => net.send({ t: 'emote', kind: k })}>{label}</button>)}</div>
+      {matches.length > 0 && (
+        <div className="mention-bar" aria-label="Mention player">
+          {matches.slice(0, 5).map((p) => (
+            <button key={p.id} type="button" className="chip" onClick={() => insertName(p.name)}>
+              {hasAt ? `@${p.name}` : p.name}
+            </button>
+          ))}
+        </div>
+      )}
       <form onSubmit={(e) => { e.preventDefault(); if (text.trim()) { net.send({ t: 'chat', text }); setText(''); } }}>
-        <input className="text" value={text} maxLength={140} placeholder="Message…" aria-label="Chat message" onChange={(e) => setText(e.target.value)} />
+        <input ref={inputRef} className="text" value={text} maxLength={140} placeholder="Message… (type @ or a name)" aria-label="Chat message" onChange={(e) => setText(e.target.value)} />
         <Btn size="small" color="blue" type="submit">Send</Btn>
       </form>
     </div>

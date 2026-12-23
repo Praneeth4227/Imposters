@@ -268,6 +268,8 @@ input[type=range] { accent-color: var(--pink); width: 150px; pointer-events: aut
 .chat .log { overflow-y: auto; display: flex; flex-direction: column; gap: 5px; min-height: 70px; max-height: 190px; font-size: 14px; }
 .chat .log b { font-weight: 900; }
 .chat form { display: flex; gap: 6px; }
+.mention-bar { display: flex; flex-wrap: wrap; gap: 5px; padding: 2px 0; }
+.mention-bar .chip { cursor: pointer; font-size: 12px; padding: 3px 9px; background: var(--yellow); }
 .chat input.text { font-size: 15px; padding: 8px 12px; border-radius: 13px; }
 .emotes { display: flex; gap: 6px; flex-wrap: wrap; }
 .emotes button { border: 2.5px solid var(--ink); background: #fff; border-radius: 12px; padding: 4px 9px; font-size: 12px; font-weight: 900; pointer-events: auto; }
@@ -460,7 +462,7 @@ input.text.big-word { font-family: var(--display); font-size: 22px; font-weight:
   body:has(.hud) .tag { flex-direction: column-reverse; gap: 7px; }
   body:has(.hud) .tag .pill { flex-direction: column; gap: 0; padding: 2px 6px; }
   body:has(.hud) .tag .pill::before { display: none; }
-  body:has(.hud) .bubble { max-width: min(31vw, 126px); overflow-wrap: break-word; font-size: 11.5px; }
+  body:has(.hud) .bubble { max-width: min(32vw, 132px); overflow-wrap: normal; word-break: normal; font-size: 11px; }
   body:has(canvas#stage) [data-phase="voting"] .main { display: none; }
   [data-phase="discussion"] .main > :not(.row.wrap),
   [data-phase="discussion"] .main .row.wrap > .muted { display: none; }

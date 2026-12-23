@@ -275,7 +275,7 @@ export async function generateBotVote(ctx: BotVoteCtx): Promise<string | null> {
   const chatSummary = ctx.recentChat.slice(-6).map((c) => `${c.name}: ${c.text}`).join(' | ') || 'none';
 
   const prompt = ctx.role === 'crew'
-    ? `You are "${ctx.botName}" voting in Imposter Guys. Secret word: "${ctx.word}" (${ctx.category}). Candidates: ${summary}. Chat: ${chatSummary}. Pick the id of the player most likely to be the imposter based on weak/nonsense clues and chat discussion. Reply with ONLY the exact id.`
+    ? `You are "${ctx.botName}" voting in Imposter Guys. Secret word: "${ctx.word}" (${ctx.category}). Candidates: ${summary}. Chat: ${chatSummary}. Think like a sharp human player: compare every candidate's clues against "${ctx.word}". Whoever gave irrelevant, off-topic, or vague clues that don't clearly fit "${ctx.word}" is the imposter. Reply with ONLY the exact id of the most suspicious candidate.`
     : `You are the IMPOSTER "${ctx.botName}" trying to blend in. Category: "${ctx.category}". Candidates: ${summary}. Chat: ${chatSummary}. Pick the id of a non-imposter player to vote for so you blend in. Reply with ONLY the exact id.`;
 
   const ai = await callFreeLLM(prompt);
