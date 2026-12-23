@@ -60,15 +60,18 @@ export function Verdict({s, v}: {s:PublicState;v:VerdictState}) {
       {sub && <span className="verdict-kicker">{sub}</span>}
       <h1 className={v.revealed?'hot':''}>{title}</h1>
     </div>
-    {!v.revealed && !v.pause && <div className="ballot-strip">
-      {v.votes.map(([from,to],i) => <div className={'ballot'+(i < v.count ? ' open':'')+(i===v.count-1?' latest':'')} key={from}>
-       {i<v.count ? <span className="slip">
-        <span><i style={{background:hue(from)}}/>{name(from)}</span>
-        <svg viewBox="0 0 32 22"><path d="M3 11h25m-9-8 9 8-9 8" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="5"/></svg>
-        <span><i style={{background:hue(to)}}/>{name(to)}</span>
-       </span> : <svg className="sealed" viewBox="0 0 48 34" fill="none" stroke="currentColor" strokeWidth="3" strokeLinejoin="round"><rect x="2" y="2" width="44" height="30" rx="6"/><path d="M3 5l21 15 21-15"/><circle cx="24" cy="19" r="6" fill="#ffba36" stroke="#2c1c50"/></svg>}
-      </div>)}
-    </div>}
+    {!v.revealed && !v.pause && v.count > 0 && v.votes[v.count - 1] && (
+      <div className="ballot-strip">
+        <div className="ballot open latest">
+          <span className="slip">
+            <span><i style={{ background: '#38b6ff' }} />{name(v.votes[v.count - 1][0])}</span>
+            <svg viewBox="0 0 32 22"><path d="M3 11h25m-9-8 9 8-9 8" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="5"/></svg>
+            <span><i style={{ background: '#ff2e55' }} />{name(v.votes[v.count - 1][1])}</span>
+          </span>
+        </div>
+        <div className="vote-legend"><span><i style={{ background: '#38b6ff' }} />Voted</span><span><i style={{ background: '#ff2e55' }} />Got voted</span></div>
+      </div>
+    )}
     {v.pause && <div className="pulse-line"><svg viewBox="0 0 260 52"><path d="M2 27h72l10-10 11 20 18-34 18 46 14-31 13 9h99"/></svg></div>}
   </div>;
 }

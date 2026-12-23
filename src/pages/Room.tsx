@@ -208,12 +208,18 @@ export function Room({ code }: { code: string }) {
       }
       const stream = faces[p.id];
       const tally = show.votes.slice(0,show.count).filter(([,target])=>p.id===target).length;
+      const counting = show.enabled && show.count > 0 && !show.pause && !show.revealed;
+      const curVote = counting ? show.votes[show.count - 1] : undefined;
+      const isCurVoter = curVote?.[0] === p.id;
+      const isCurTarget = curVote?.[1] === p.id;
+      const glowColor = isCurTarget ? '#ff2e55' : isCurVoter ? '#38b6ff' : undefined;
       return {
         rank: s.matchOver ? rank : undefined, id: p.id, look: p.look, name: me ? `${p.name} (you)` : p.isBot ? `🤖 ${p.name}` : p.name, tag, tagKind, anim,
         bubble: show.enabled ? (tally && !show.pause && !show.revealed ? tally+' vote'+(tally!==1?'s':'') : null) : s.phase === 'clues' || s.phase === 'discussion' || s.phase === 'voting' ? wordsOf(p.id) : s.phase === 'results' && rank <= 3 ? `#${rank}\u00a0·\u00a0${p.score}\u00a0pts` : null,
         face: me ? (camOn ? 'local' : null) : p.camOn && stream && !moderation.blocked.includes(p.id) ? stream : null,
-        dim: !p.connected, glow: show.enabled ? (show.count>0 && !show.pause && show.votes[show.count-1]?.[1]===p.id) : s.matchOver ? rank === 1 : p.id === turnId || (s.phase === 'results' && !!r?.imposterIds.includes(p.id)),
-        faceTo: !s.matchOver && s.phase === 'results' && show.pointed && r ? r.votes[p.id] ?? null : null,
+        dim: !p.connected, glow: show.enabled ? (isCurTarget || isCurVoter) : s.matchOver ? rank === 1 : p.id === turnId || (s.phase === 'results' && !!r?.imposterIds.includes(p.id)),
+        glowColor,
+        faceTo: isCurVoter && curVote ? curVote[1] : (!s.matchOver && s.phase === 'results' && show.pointed && r ? r.votes[p.id] ?? null : null),
       };
     });
     if(show.enabled && r) return {

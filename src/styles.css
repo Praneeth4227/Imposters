@@ -571,8 +571,11 @@ input.text.big-word { font-family: var(--display); font-size: 22px; font-weight:
 .verdict h1 { max-width:93%; font-size:clamp(33px,5.8vw,83px); line-height:1.1; transform:rotate(-2deg); letter-spacing:.01em; paint-order:stroke fill; -webkit-text-stroke:.145em #20123f; text-shadow:0 .1em #211241,0 .15em #7543ce; }
 .verdict h1.hot { color:#ffdb42; text-shadow:0 .1em #2b1b4e,0 .16em #fc435b; font-size:clamp(48px,7vw,98px); }
 .verdict.flying .verdict-heading { top:auto; bottom:10%; transform:rotate(-6deg); }
-.ballot-strip { position:absolute; bottom:8%; width:100%; display:flex; gap:14px; justify-content:center; flex-wrap:wrap; padding:0 3%; }
-.ballot { display:grid; place-items:center; width:auto; min-width:clamp(195px,20vw,280px); max-width:92vw; min-height:74px; padding:6px 12px; background:repeating-linear-gradient(135deg,#392467,#392467 10px,#412977 10px,#412977 20px); border:3px solid #ab94eb; border-radius:20px; box-shadow:0 6px 0 #140832; }
+.ballot-strip { position:absolute; bottom:calc(18px + var(--safe-b)); width:100%; display:flex; flex-direction:column; gap:8px; align-items:center; justify-content:center; padding:0 16px; }
+.ballot { display:grid; place-items:center; width:auto; min-width:clamp(220px,28vw,360px); max-width:92vw; min-height:58px; padding:6px 18px; background:repeating-linear-gradient(135deg,#392467,#392467 10px,#412977 10px,#412977 20px); border:3px solid #ab94eb; border-radius:20px; box-shadow:0 6px 0 #140832; }
+.vote-legend { display:inline-flex; gap:14px; align-items:center; padding:4px 12px; border-radius:999px; background:rgba(20,8,50,.72); color:#fff; font:800 12px var(--body); }
+.vote-legend span { display:inline-flex; align-items:center; gap:5px; }
+.vote-legend i { width:10px; height:10px; border-radius:50%; border:2px solid #fff; display:inline-block; }
 .ballot.open { background:#fffdf3; border-color:#211441; }
 .ballot.latest { background:#ffdb42; box-shadow:0 6px 0 #2b1b4e,0 0 32px #ffd33d80; }
 .sealed { width:40px; color:#e9dcff; }
@@ -587,8 +590,8 @@ input.text.big-word { font-family: var(--display); font-size: 22px; font-weight:
 @keyframes stamp { 0% { opacity:0; scale:1.6; } 65% {opacity:1; scale:.92;} 100% {scale:1;} }
 body:has(.verdict) .tag .bubble { background:#ffdc45; font-size:clamp(13px,1.5vw,22px); }
 @media(max-width:760px){
-  .ballot-strip { bottom:calc(12px + var(--safe-b)); gap:8px; padding:0 12px; }
-  .ballot { flex:0 0 calc(50% - 4px); width:calc(50% - 4px); max-width:calc(50% - 4px); min-width:0; min-height:46px; padding:4px 6px; border-width:2px; border-radius:14px; }
+  .ballot-strip { bottom:calc(12px + var(--safe-b)); gap:6px; padding:0 12px; }
+  .ballot { width:auto; min-width:min(240px, 84vw); max-width:92vw; min-height:46px; padding:5px 14px; border-width:2px; border-radius:16px; }
   .sealed { width:28px; }
   .slip {font-size:12px; gap:3px;}
   .slip span {gap:3px;}

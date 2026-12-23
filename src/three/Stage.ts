@@ -22,6 +22,7 @@ export interface ActorSpec {
   face?: 'local' | MediaStream | null;
   dim?: boolean;
   glow?: boolean;
+  glowColor?: string;
   rank?: number;
   /** turn towards this other actor (used when votes are revealed) */
   faceTo?: string | null;
@@ -295,17 +296,17 @@ export class Stage {
         const inRow = Math.min(perRow, n - row * perRow);
         const col = i - row * perRow;
         // back rows stand clearly higher (stepped podiums) so their heads and names show above the front row
-        const x = (col - (inRow - 1) / 2) * (this.tall ? 1.38 : 1.78);
-        out.push({ x, y: 0.22 + row * (this.tall ? 2.55 : 2.15), z: 0.9 - row * 1.0 + (rows - 1) * 0.4, yaw: -x * 0.06, scale: 1 });
+        const x = (col - (inRow - 1) / 2) * (this.tall ? 1.32 : 1.78);
+        out.push({ x, y: 0.22 + row * (this.tall ? 2.25 : 2.15), z: 0.9 - row * 1.0 + (rows - 1) * 0.4, yaw: -x * 0.06, scale: 1 });
       }
     }
     return out;
   }
 
-  /** How many Guys stand side by side: 5-6 per row on desktop, max 4 per row on phones so bubbles never collide. */
+  /** How many Guys stand side by side: 5-6 per row on desktop, 5 per row on phones (max 3 rows). */
   private perRow(n: number) {
     if (!this.tall) return n <= 5 ? n : n <= 10 ? Math.ceil(n / 2) : Math.min(6, Math.ceil(n / 3));
-    return n <= 3 ? n : n <= 8 ? Math.ceil(n / 2) : 4;
+    return n <= 3 ? n : n <= 8 ? Math.ceil(n / 2) : 5;
   }
 
   private setCameraGoal() {
@@ -332,9 +333,9 @@ export class Stage {
       const n = this.actors.size;
       const rows = Math.ceil(n / this.perRow(n));
       const baseMin = this.tall
-        ? (n <= 5 ? 6.6 : n <= 8 ? 7.4 : n <= 12 ? 8.2 : 9.0)
+        ? (n <= 5 ? 6.0 : n <= 8 ? 6.8 : n <= 12 ? 7.5 : 8.2)
         : (n <= 5 ? 4.9 : n <= 8 ? 6.2 : n <= 12 ? 7.4 : 8.6);
-      const d = Math.max(top / (2 * TAN * 0.58), fit(halfW, baseMin)) * zoom * (1 + 0.08 * (rows - 1));
+      const d = Math.max(top / (2 * TAN * 0.62), fit(halfW, baseMin)) * zoom * (1 + 0.06 * (rows - 1));
       this.goalPos.set(0, 2.5 + top * 0.24, d + 0.9);
       this.goalTarget.set(0, top * 0.42, zBack * 0.35);
       const box = this.spec.box;
@@ -627,7 +628,12 @@ export class Stage {
       a.label.style.visibility=hidden?'hidden':'visible';
       if (a.podium) {
         const ring = a.podium.children[1] as THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>;
-        ring.material.emissiveIntensity = a.spec.glow ? 1.6 + Math.sin(t * 6) * 0.8 : 0.35;
+        const col = a.spec.glowColor ?? (a.spec.glow ? '#ffcf28' : '#7a5cff');
+        ring.material.color.set(a.spec.glowColor ?? '#ffffff');
+        ring.material.emissive.set(col);
+        ring.material.emissiveIntensity = a.spec.glowColor
+          ? 2.8 + Math.sin(t * 7) * 0.8
+          : a.spec.glow ? 1.6 + Math.sin(t * 6) * 0.8 : 0.35;
         if (mode === 'solo') a.podium.rotation.y = a.yaw;
       }
       // name tag
@@ -648,9 +654,9 @@ export class Stage {
         const x = (this.v.x * 0.5 + 0.5) * this.w;
         const y = (-this.v.y * 0.5 + 0.5) * this.h;
         if (a.label.classList.contains('crowded')) {
-          const spacing = this.tall ? 1.38 : 1.78;
+          const spacing = this.tall ? 1.32 : 1.78;
           const depth = a.pos.distanceTo(this.camera.position);
-          a.label.style.width = Math.max(this.tall ? 68 : 96, Math.floor(spacing * this.h / (2 * TAN * depth)) - 6) + 'px';
+          a.label.style.width = Math.max(this.tall ? 64 : 96, Math.floor(spacing * this.h / (2 * TAN * depth)) - 6) + 'px';
         } else if (a.label.style.width) a.label.style.width = '';
         const anchorY = this.spec.namesBelow ? '4px' : '-100%';
         a.label.style.transform = `translate(-50%,${anchorY}) translate(${x.toFixed(1)}px,${y.toFixed(1)}px)`;
