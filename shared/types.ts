@@ -22,6 +22,10 @@ export interface RoomSettings {
   voteSecs: number;
   /** what the imposter gets to go on: 0 nothing, 1 the category, 2 the category and a clue word */
   hints: number;
+  /** optional category filter ('All' / undefined = every category) */
+  category?: string;
+  /** number of host-provided custom words active in the room (the words themselves stay private) */
+  customWordCount?: number;
 }
 
 export const DEFAULT_SETTINGS: RoomSettings = { imposters: 1, clueRounds: 2, turnSecs: 30, discussSecs: 60, voteSecs: 45, hints: 1 };
@@ -104,7 +108,7 @@ export type ClientMsg =
   | { t: 'look'; look: Look }
   | { t: 'cam'; on: boolean }
   | { t: 'mic'; on: boolean }
-  | { t: 'settings'; settings: Partial<RoomSettings> }
+  | { t: 'settings'; settings: Partial<RoomSettings> & { customWords?: string[] } }
   | { t: 'start' }
   | { t: 'ack' }
   | { t: 'clue'; text: string }

@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { colorOf, randomLook } from '../../shared/cosmetics';
 import { pickImposters, scoreRound } from '../../shared/scoring';
 import { MAX_PLAYERS, MIN_PLAYERS, type Look, type RoundResult } from '../../shared/types';
-import { cleanText, pickWord, shuffle } from '../../shared/words';
+import { WORD_CATEGORIES, cleanText, pickWord, shuffle } from '../../shared/words';
 import { PhasePill, RoleCard } from '../components/game';
 import { Btn, ColorDot, Icon, SoundButton, Timer, click, useCountdown } from '../components/ui';
 import { sound } from '../lib/audio';
@@ -43,6 +43,9 @@ export function Offline() {
   const [round, setRound] = useState<Round | null>(null);
   const [laps, setLaps] = useState(1);
   const [talk, setTalk] = useState(60);
+  const [category, setCategory] = useState('All');
+  const [customText, setCustomText] = useState('');
+  const usedCustom = useRef(new Set<string>());
   const [seen, setSeen] = useState(false);
   const [pick, setPick] = useState<string | null>(null);
   const [pointing, setPointing] = useState(false);
@@ -60,9 +63,19 @@ export function Offline() {
     try { localStorage.setItem('ig.offline.names', JSON.stringify(names)); } catch { /* ignore */ }
     const fixed = players.map((p, i) => ({ ...p, name: names[i] }));
     setPlayers(fixed);
-    const w = pickWord(usedWords, Math.random, lastCategory);
-    lastCategory = w.category;
-    try { localStorage.setItem('ig.offline.used', JSON.stringify([...usedWords])); } catch { /* private mode */ }
+    const customList = customText.split(/[\n,]+/).map((s) => cleanText(s, 28)).filter(Boolean);
+    let w: { category: string; word: string };
+    if (customList.length) {
+      let pool = customList.filter((word) => !usedCustom.current.has(word));
+      if (!pool.length) { usedCustom.current.clear(); pool = customList; }
+      const word = pool[Math.floor(Math.random() * pool.length)];
+      usedCustom.current.add(word);
+      w = { category: 'Custom', word };
+    } else {
+      w = pickWord(usedWords, Math.random, lastCategory, category);
+      lastCategory = w.category;
+      try { localStorage.setItem('ig.offline.used', JSON.stringify([...usedWords])); } catch { /* private mode */ }
+    }
     // random but fair over time (keyed by name so it survives players being re-added)
     const [impName] = pickImposters(fixed.map((p) => p.name), 1, timesImposter, lastImposter);
     timesImposter[impName] = (timesImposter[impName] ?? 0) + 1;
@@ -198,6 +211,15 @@ export function Offline() {
               <label className="field grow">Clue laps<div className="tabs">{[1, 2].map((n) => <button key={n} className={laps === n ? 'on' : ''} onClick={() => { click(); setLaps(n); }}>{n}</button>)}</div></label>
               <label className="field grow">Discussion<div className="tabs">{[60, 120, 180].map((n) => <button key={n} className={talk === n ? 'on' : ''} onClick={() => { click(); setTalk(n); }}>{n / 60}m</button>)}</div></label>
             </div>
+            <label className="field">Category
+              <select className="text" value={category} disabled={!!customText.trim()} onChange={(e) => setCategory(e.target.value)}>
+                <option value="All">All categories</option>
+                {WORD_CATEGORIES.map((c) => <option key={c} value={c}>{c}</option>)}
+              </select>
+            </label>
+            <label className="field">Custom words (optional)
+              <input className="text" value={customText} placeholder="e.g. Tacos, Batman, Karaoke" onChange={(e) => setCustomText(e.target.value)} />
+            </label>
             <Btn color="yellow" size="big" block id="offline-start" onClick={startRound}>Deal the roles</Btn>
           </div>
         </div>
@@ -306,6 +328,11 @@ export function Offline() {
         <div className="row wrap">
           <span className="grow"><Btn color="pink" block id="offline-next" onClick={startRound}>Next round</Btn></span>
           <Btn onClick={() => setStep({ k: 'setup' })}>Change players</Btn>
+          <Btn size="small" onClick={() => {
+            const msg = `We just played Imposter Guys! ${r.caught ? 'The crew caught the imposter!' : 'The imposter slipped away!'} Play free at ${location.origin}/`;
+            if (navigator.share) void navigator.share({ title: 'IMPOSTER GUYS', text: msg, url: `${location.origin}/` }).catch(() => {});
+            else void navigator.clipboard.writeText(msg).then(() => toast('Result copied!', 'good')).catch(() => {});
+          }}>Share result</Btn>
         </div>
       </div></div>
     </div>

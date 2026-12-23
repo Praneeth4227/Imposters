@@ -5,7 +5,7 @@ import {
   DEFAULT_SETTINGS, MAX_ONLINE_PLAYERS, MIN_PLAYERS, REVEAL_SECS, maxImposters,
   type ChatLine, type ClientMsg, type ReportCode, type Clue, type Look, type Phase, type PublicState, type RoomSettings, type RoundResult, type ServerMsg,
 } from '../shared/types.ts';
-import { cleanText, clueGivesAwayWord, hintFor, pickWord, shuffle } from '../shared/words.ts';
+import { WORD_BANK, cleanText, clueGivesAwayWord, hintFor, pickWord, shuffle } from '../shared/words.ts';
 
 type Send = (m: ServerMsg) => void;
 /** Closes the socket that currently owns a seat (used when it is replaced or the player is removed). */
@@ -86,6 +86,8 @@ export class Room {
   notice: string | null = null;
   private timer: ReturnType<typeof setTimeout> | null = null;
   private used = new Set<string>();
+  private usedCustom = new Set<string>();
+  private customWords: string[] = [];
   private lastCategory = '';
   /** how often each player has been imposter in this room (keeps the random choice fair over time) */
   private timesImposter: Record<string, number> = {};
@@ -343,8 +345,24 @@ export class Room {
   }
 
   /** Clamps and stores rule changes (host between games, or the creator when the room is made). */
-  handleSettings(raw: Partial<RoomSettings> | undefined) {
-    this.settings = {
+  handleSettings(raw: (Partial<RoomSettings> & { customWords?: string[] }) | undefined) {
+    if (Array.isArray(raw?.customWords)) {
+      const seen = new Set<string>();
+      const cleaned: string[] = [];
+      for (const item of raw.customWords) {
+        const w = cleanText(item, 28);
+        if (w && !seen.has(w.toLowerCase())) { seen.add(w.toLowerCase()); cleaned.push(w); }
+        if (cleaned.length >= 30) break;
+      }
+      this.customWords = cleaned;
+      this.usedCustom.clear();
+    }
+    let category = this.settings.category;
+    if (raw && 'category' in raw) {
+      if (!raw.category || raw.category === 'All') category = undefined;
+      else if (typeof raw.category === 'string' && raw.category in WORD_BANK) category = raw.category;
+    }
+    const next: RoomSettings = {
       imposters: clampInt(raw?.imposters, 1, MAX_ONLINE_PLAYERS, this.settings.imposters),
       clueRounds: clampInt(raw?.clueRounds, 1, 10, this.settings.clueRounds),
       turnSecs: clampInt(raw?.turnSecs, 10, 90, this.settings.turnSecs),
@@ -352,6 +370,9 @@ export class Room {
       voteSecs: clampInt(raw?.voteSecs, 10, 120, this.settings.voteSecs),
       hints: clampInt(raw?.hints, 0, 2, this.settings.hints),
     };
+    if (category) next.category = category;
+    if (this.customWords.length) next.customWordCount = this.customWords.length;
+    this.settings = next;
   }
 
   /** Most saved reports one player can send per room, most attempts (saved or failed), and request ids remembered per player. */
@@ -421,8 +442,17 @@ export class Room {
   private startRound() {
     const players = this.members.filter((m) => m.connected);
     for (const m of this.members) m.active = m.connected;
-    const pick = pickWord(this.used, Math.random, this.lastCategory);
-    this.lastCategory = pick.category;
+    let pick: { category: string; word: string };
+    if (this.customWords.length > 0) {
+      let pool = this.customWords.filter((w) => !this.usedCustom.has(w));
+      if (!pool.length) { this.usedCustom.clear(); pool = this.customWords; }
+      const word = pool[Math.floor(Math.random() * pool.length)];
+      this.usedCustom.add(word);
+      pick = { category: 'Custom', word };
+    } else {
+      pick = pickWord(this.used, Math.random, this.lastCategory, this.settings.category ?? '');
+      this.lastCategory = pick.category;
+    }
     this.word = pick.word;
     this.category = pick.category;
     this.hint = hintFor(pick.word);

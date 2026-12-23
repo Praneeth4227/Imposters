@@ -179,13 +179,22 @@ for (const [category, entries] of Object.entries(MORE_WORDS)) {
 }
 /** Total number of different words. */
 export const WORD_COUNT = Object.values(WORD_BANK).reduce((n, l) => n + l.length, 0);
+export const WORD_CATEGORIES = Object.keys(WORD_BANK);
 export const hintFor = (word: string) => WORD_HINTS[word] ?? '';
 
 /**
  * Picks a fresh secret word: no word repeats until the whole list has been used, a category is
  * chosen first (so big categories don't dominate), and never the same category as last game.
  */
-export function pickWord(used: Set<string>, rand: () => number = Math.random, avoidCategory = ''): { category: string; word: string } {
+export function pickWord(used: Set<string>, rand: () => number = Math.random, avoidCategory = '', onlyCategory = ''): { category: string; word: string } {
+  if (onlyCategory && onlyCategory !== 'All' && WORD_BANK[onlyCategory]?.length) {
+    const words = WORD_BANK[onlyCategory];
+    let pool = words.filter((w) => !used.has(w));
+    if (!pool.length) { for (const w of words) used.delete(w); pool = words; }
+    const word = pool[Math.floor(rand() * pool.length)];
+    used.add(word);
+    return { category: onlyCategory, word };
+  }
   const all: { category: string; word: string }[] = [];
   for (const [category, words] of Object.entries(WORD_BANK)) for (const word of words) all.push({ category, word });
   let pool = all.filter((w) => !used.has(w.word));

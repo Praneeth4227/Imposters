@@ -262,17 +262,22 @@ export function PrivacyPage() {
     <div className="page scroll" style={{ animation: 'none' }}>
       <div className="content" style={{ maxWidth: 720 }}>
         <h1 className="page-title">Privacy Policy</h1>
+        <p className="muted">Last updated: December 2026</p>
         <div className="panel glass col">
           <h3>Camera &amp; Live Face</h3>
           <p className="muted">When you enable <b>Live face</b>, face tracking runs locally in your browser. Only the cut-out face texture is sent peer-to-peer to players in your current room. Nothing is recorded or stored on our servers.</p>
         </div>
         <div className="panel glass col">
-          <h3>Microphone &amp; Voice</h3>
-          <p className="muted">Voice chat streams directly between players in your room over WebRTC. If you use speech-to-text for clues, your browser handles recognition using its built-in speech service. You can mute or type clues at any time.</p>
+          <h3>Microphone, Voice &amp; Peer-to-Peer Connections</h3>
+          <p className="muted">Voice chat streams directly between players in your room over WebRTC. Because WebRTC is peer-to-peer, your network IP address may be visible to other players in the same room (unless a relay server is used). If you use speech-to-text for clues, your browser handles recognition using its built-in speech service. You can mute or type clues at any time.</p>
         </div>
         <div className="panel glass col">
           <h3>Local Storage &amp; Game Rooms</h3>
-          <p className="muted">Your display name, character look, settings, and offline stats are stored locally in your browser (`localStorage`). Online room state is temporary and cleared when a room empties. Moderation reports include the reported player’s name, room code, and reason to keep public rooms safe.</p>
+          <p className="muted">Your display name, character look, settings, and offline stats are stored locally in your browser (<code>localStorage</code>). Online room state is temporary and cleared when a room empties. Moderation reports include the reported player’s name, room code, and reason to keep public rooms safe.</p>
+        </div>
+        <div className="panel glass col">
+          <h3>Age &amp; Contact</h3>
+          <p className="muted">Public online rooms with voice and camera are intended for players aged 13 and older (or with parental supervision). For privacy questions, data inquiries, or report removal requests, contact <a href="mailto:support@imposterguys.com"><b>support@imposterguys.com</b></a>.</p>
         </div>
         <div><Btn onClick={() => navigate('/')}>Back home</Btn></div>
       </div>
@@ -286,13 +291,18 @@ export function TermsPage() {
     <div className="page scroll" style={{ animation: 'none' }}>
       <div className="content" style={{ maxWidth: 720 }}>
         <h1 className="page-title">Terms of Use</h1>
+        <p className="muted">Last updated: December 2026</p>
         <div className="panel glass col">
           <h3>Play Fair &amp; Be Kind</h3>
           <p className="muted">Imposter Guys is a free party game for friends and public lobbies. Keep names, clues, chat messages, and camera feeds appropriate for all players. Harassment, hate speech, cheating, or inappropriate camera use may result in being muted, kicked, or blocked from public rooms.</p>
         </div>
         <div className="panel glass col">
-          <h3>Availability</h3>
-          <p className="muted">The game is provided as-is without warranty. Features and public rooms may be updated or restarted at any time.</p>
+          <h3>Age &amp; Safety</h3>
+          <p className="muted">By joining public voice or camera lobbies, you confirm you are at least 13 years old (or playing with a parent or guardian). You can mute, block, or report any player directly from the room.</p>
+        </div>
+        <div className="panel glass col">
+          <h3>Availability &amp; Contact</h3>
+          <p className="muted">The game is provided as-is without warranty. Features and public rooms may be updated or restarted at any time. Questions or feedback? Email <a href="mailto:support@imposterguys.com"><b>support@imposterguys.com</b></a>.</p>
         </div>
         <div><Btn onClick={() => navigate('/')}>Back home</Btn></div>
       </div>

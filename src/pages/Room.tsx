@@ -12,6 +12,7 @@ import { remoteFaces } from '../lib/rtc';
 import { leaveRoom } from '../lib/roomExit';
 import { forRoom, isBlocked, moderationStore, toggleBlock, toggleMute } from '../lib/moderation';
 import { REPORT_REASONS } from '../../shared/validate';
+import { WORD_CATEGORIES } from '../../shared/words';
 import { getStage, useScene } from '../lib/stage';
 import { recordGame, settingsStore, toast, useStore } from '../lib/store';
 import { mic, micStore, oneWord, speechSupported, voiceGate } from '../lib/voice';
@@ -440,16 +441,20 @@ function RulesSummary({ s }: { s: PublicState }) {
       <span className="chip">{st.turnSecs}s per word</span>
       <span className="chip">{st.discussSecs ? `${st.discussSecs}s talk` : 'No talk time'}</span>
       <span className="chip">Hints: {HINT_NAMES[st.hints]}</span>
+      {st.customWordCount ? <span className="chip yellow">Custom words ({st.customWordCount})</span> : st.category && st.category !== 'All' && <span className="chip yellow">{st.category}</span>}
     </div>
   );
 }
+
+type NumericSetting = 'imposters' | 'clueRounds' | 'turnSecs' | 'discussSecs' | 'voteSecs' | 'hints';
 
 /** The rules, explained for everyone; the host can change them in the lobby and between games. */
 function RulesSheet({ s, isHost, onClose }: { s: PublicState; isHost: boolean; onClose: () => void }) {
   const st = s.settings;
   const canEdit = isHost && (s.phase === 'lobby' || s.phase === 'results');
-  const setting = (k: keyof PublicState['settings'], v: number) => { click(); net.send({ t: 'settings', settings: { [k]: v } }); };
-  const rows: [keyof PublicState['settings'], string, string, number[], (v: number) => string][] = [
+  const [customDraft, setCustomDraft] = useState('');
+  const setting = (k: NumericSetting, v: number) => { click(); net.send({ t: 'settings', settings: { [k]: v } }); };
+  const rows: [NumericSetting, string, string, number[], (v: number) => string][] = [
     ['imposters', 'Imposters per game', 'How many players get no secret word. Your choice — if you pick as many as there are players, everyone is an imposter.', [], (v) => String(v)],
     ['clueRounds', 'Rounds per game', 'A round = everyone says ONE word, in turn. 2 rounds = 2 words each.', [], (v) => String(v)],
     ['turnSecs', 'Time to say a word', 'How long each player has on their turn.', [15, 20, 30, 45, 60], (v) => `${v}s`],
@@ -480,6 +485,24 @@ function RulesSheet({ s, isHost, onClose }: { s: PublicState; isHost: boolean; o
           <small>{help}</small>
         </label>
       ))}
+      <label className="field rule">Word category
+        <select className="text" disabled={!canEdit || !!st.customWordCount} value={st.category ?? 'All'} onChange={(e) => { click(); net.send({ t: 'settings', settings: { category: e.target.value } }); }}>
+          <option value="All">All categories</option>
+          {WORD_CATEGORIES.map((c) => <option key={c} value={c}>{c}</option>)}
+        </select>
+        <small>Pick one topic or mix all categories.</small>
+      </label>
+      {canEdit && (
+        <div className="field rule">
+          <span>Custom words {st.customWordCount ? `(${st.customWordCount} active)` : '(optional)'}</span>
+          <div className="row wrap" style={{ gap: 6 }}>
+            <input className="text grow" value={customDraft} placeholder="Comma-separated words…" onChange={(e) => setCustomDraft(e.target.value)} />
+            <Btn size="small" color="blue" disabled={!customDraft.trim()} onClick={() => { net.send({ t: 'settings', settings: { customWords: customDraft.split(/[\n,]+/).map((x) => x.trim()).filter(Boolean) } }); toast('Custom words saved!', 'good'); }}>Save</Btn>
+            {!!st.customWordCount && <Btn size="small" onClick={() => { setCustomDraft(''); net.send({ t: 'settings', settings: { customWords: [] } }); toast('Switched back to standard words'); }}>Clear</Btn>}
+          </div>
+          <small>Play with your own secret words — only the host sees the list.</small>
+        </div>
+      )}
       {!canEdit && <p className="muted">{isHost ? 'You can change the rules between games.' : 'Only the host can change these.'}</p>}
       <Btn color="pink" block onClick={onClose}>Done</Btn>
     </Modal>
@@ -495,6 +518,7 @@ function WaitingRoom({ s }: { s: PublicState }) {
       <h3>You're in the waiting room</h3>
       <p className="muted">{playing} players are in the middle of a game. You'll join automatically when the next game starts.</p>
       {waitingNames.length > 1 && <div className="row wrap" style={{ justifyContent: 'center', gap: 6 }}>{waitingNames.map((n) => <span key={n} className="chip">{n}</span>)}</div>}
+      <div className="emotes" aria-label="Send a reaction">{EMOTES.map(([k, label]) => <button key={k} onClick={() => net.send({ t: 'emote', kind: k })}>{label}</button>)}</div>
     </div>
   );
 }
@@ -800,6 +824,15 @@ function ResultsPanel({ s, isHost, name, known, final, onRules }: { s: PublicSta
   const board = (final ? [...s.players, ...departed] : [...s.players.filter((p) => p.active), ...departed]).sort((a, b) => b.score - a.score);
   const many = r.imposterIds.length > 1;
   const champs = board.filter((p) => p.score === board[0].score);
+  const shareResult = () => {
+    const meImp = r.imposterIds.includes(s.you.id);
+    const text = meImp
+      ? (r.caughtIds.includes(s.you.id) ? 'I got caught as the Imposter in Imposter Guys!' : 'I escaped as the Imposter in Imposter Guys!')
+      : (r.caught ? 'We caught the Imposter in Imposter Guys!' : 'The Imposter slipped away in Imposter Guys!');
+    const shareMsg = `${text} Play free at ${location.origin}/`;
+    if (navigator.share) void navigator.share({ title: 'IMPOSTER GUYS', text: shareMsg, url: `${location.origin}/` }).catch(() => {});
+    else void navigator.clipboard.writeText(shareMsg).then(() => toast('Result copied!', 'good')).catch(() => {});
+  };
   return (
     <>
       <div className="result-hero">
@@ -833,9 +866,15 @@ function ResultsPanel({ s, isHost, name, known, final, onRules }: { s: PublicSta
           <span className="grow"><Btn color="pink" block id="next-round" onClick={() => net.send({ t: 'next' })}>{final ? 'New match' : `Next game (${s.game + 1})`}</Btn></span>
           {!final && <Btn id="end-match" onClick={() => net.send({ t: 'end' })}>End & show rankings</Btn>}
           <Btn size="small" id="rules" onClick={() => { click(); onRules(); }}>Rules</Btn>
+          <Btn size="small" onClick={shareResult}>Share result</Btn>
           {final && <Btn onClick={() => net.send({ t: 'lobby' })}>Back to lobby</Btn>}
         </div>
-      ) : <p className="muted center">{final ? 'Match over! Waiting for the host…' : 'Waiting for the host to start the next game…'}</p>}
+      ) : (
+        <div className="row wrap" style={{ justifyContent: 'center' }}>
+          <p className="muted center">{final ? 'Match over! Waiting for the host…' : 'Waiting for the host to start the next game…'}</p>
+          <Btn size="small" onClick={shareResult}>Share result</Btn>
+        </div>
+      )}
     </>
   );
 }
