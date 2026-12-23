@@ -48,7 +48,7 @@ test('clue filter', () => {
   assert.ok(!clueGivesAwayWord('cold', 'Ice Cream'));
 });
 
-test('start requires host, 2+ players and everyone ready', () => {
+test('start requires host, 3+ players and everyone ready', () => {
   const t = setup(3);
   t.room.handle(t.members[1], { t: 'start' });
   assert.deepEqual(t.errors(1), ['forbidden']);
@@ -58,6 +58,10 @@ test('start requires host, 2+ players and everyone ready', () => {
   const one = setup(1);
   one.room.handle(one.members[0], { t: 'start' });
   assert.deepEqual(one.errors(0), ['few']);
+  const two = setup(2);
+  two.room.handle(two.members[1], { t: 'ready', v: true });
+  two.room.handle(two.members[0], { t: 'start' });
+  assert.deepEqual(two.errors(0), ['few']);
 });
 
 test('roles are private: exactly one imposter, who never receives the word', () => {

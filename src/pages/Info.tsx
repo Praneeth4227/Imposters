@@ -12,7 +12,7 @@ export function HowTo() {
   useScene(AMBIENT);
   const steps: [string, string][] = [
     ['Get your secret', 'Everyone privately receives the same secret word — except one player. The imposter only learns the category and has to wing it.'],
-    ['Give a clue', 'Take turns giving a one-word (or very short) clue. Be clear enough for your crew, vague enough that the imposter learns nothing.'],
+    ['Give a clue', 'Take turns giving a one-word clue. Be clear enough for your crew, vague enough that the imposter learns nothing.'],
     ['Talk it out', 'Who sounded unsure? Whose clue fits anything? Discuss, accuse, defend — and watch those faces closely.'],
     ['Vote', 'Everyone secretly votes for who they think the imposter is. Votes are revealed all at once.'],
     ['The reveal', 'The imposter is caught only if they alone get the most votes. A tie means they slip away!'],
@@ -94,7 +94,7 @@ export function Leaderboard() {
                       {rows.map((r, i) => (
                         <div className="li" key={i}>
                           <span className={`rank r${i + 1}`}>{i + 1}</span><ColorDot hex={colorOf(r.look.color).hex} />
-                          <span className="grow"><b>{r.name}</b><div className="muted" style={{ fontSize: 12 }}>{r.rounds} rounds · {r.wins} wins · {r.imposterRounds ? Math.round((r.escapes / r.imposterRounds) * 100) : 0}% escapes</div></span>
+                          <span className="grow"><b>{r.name}</b><div className="muted" style={{ fontSize: 12 }}>{r.rounds} round{r.rounds === 1 ? '' : 's'} · {r.wins} win{r.wins === 1 ? '' : 's'} · {r.imposterRounds ? Math.round((r.escapes / r.imposterRounds) * 100) : 0}% escapes</div></span>
                           <span className="pts">{r.points}</span>
                         </div>
                       ))}
@@ -108,7 +108,7 @@ export function Leaderboard() {
                 {local.map((r, i) => (
                   <div className="li" key={r.name}>
                     <span className={`rank r${i + 1}`}>{i + 1}</span><ColorDot hex={colorOf(r.look.color).hex} />
-                    <span className="grow"><b>{r.name}</b><div className="muted" style={{ fontSize: 12 }}>{r.rounds} rounds · {r.wins} wins</div></span>
+                    <span className="grow"><b>{r.name}</b><div className="muted" style={{ fontSize: 12 }}>{r.rounds} round{r.rounds === 1 ? '' : 's'} · {r.wins} win{r.wins === 1 ? '' : 's'}</div></span>
                     <span className="pts">{r.points}</span>
                   </div>
                 ))}
@@ -153,12 +153,12 @@ export function ProfilePage() {
           </div>
           <div className="panel glass">
             <div className="grid c3" style={{ gap: 10 }}>
-              <div className="stat"><b>{s.rounds}</b><span>Rounds</span></div>
-              <div className="stat"><b>{s.wins}</b><span>Wins</span></div>
-              <div className="stat"><b>{s.losses}</b><span>Losses</span></div>
-              <div className="stat"><b>{s.points}</b><span>Points</span></div>
+              <div className="stat"><b>{s.rounds}</b><span>{s.rounds === 1 ? 'Round' : 'Rounds'}</span></div>
+              <div className="stat"><b>{s.wins}</b><span>{s.wins === 1 ? 'Win' : 'Wins'}</span></div>
+              <div className="stat"><b>{s.losses}</b><span>{s.losses === 1 ? 'Loss' : 'Losses'}</span></div>
+              <div className="stat"><b>{s.points}</b><span>{s.points === 1 ? 'Point' : 'Points'}</span></div>
               <div className="stat"><b>{rate}</b><span>Escape rate</span></div>
-              <div className="stat"><b>{s.catches}</b><span>Imposters caught</span></div>
+              <div className="stat"><b>{s.catches}</b><span>{s.catches === 1 ? 'Imposter caught' : 'Imposters caught'}</span></div>
             </div>
           </div>
         </div>
@@ -223,14 +223,81 @@ export function SettingsPage() {
           <div className="switch"><span>Reduce motion</span><Toggle on={s.reducedMotion} onChange={(v) => set({ reducedMotion: v })} label="Reduce motion" /></div>
         </div>
         <div className="panel glass col">
-          <h3>Data</h3>
+          <h3>Data &amp; Legal</h3>
           <p className="muted">Your profile, stats and unlocks live only in this browser.</p>
-          {!confirm ? <div><Btn onClick={() => setConfirm(true)}>Reset my profile…</Btn></div> : (
-            <div className="row wrap">
-              <Btn color="pink" onClick={() => { localStorage.removeItem('ig.profile'); location.href = '/'; }}>Yes, erase everything</Btn>
-              <Btn onClick={() => setConfirm(false)}>Cancel</Btn>
-            </div>
-          )}
+          <div className="row wrap">
+            {!confirm ? <Btn onClick={() => setConfirm(true)}>Reset my profile…</Btn> : (
+              <>
+                <Btn color="pink" onClick={() => { localStorage.removeItem('ig.profile'); location.href = '/'; }}>Yes, erase everything</Btn>
+                <Btn onClick={() => setConfirm(false)}>Cancel</Btn>
+              </>
+            )}
+            <Btn size="small" onClick={() => navigate('/privacy')}>Privacy Policy</Btn>
+            <Btn size="small" onClick={() => navigate('/terms')}>Terms of Use</Btn>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export function PrivacyPage() {
+  useScene(AMBIENT);
+  return (
+    <div className="page scroll" style={{ animation: 'none' }}>
+      <div className="content" style={{ maxWidth: 720 }}>
+        <h1 className="page-title">Privacy Policy</h1>
+        <div className="panel glass col">
+          <h3>Camera &amp; Live Face</h3>
+          <p className="muted">When you enable <b>Live face</b>, face tracking runs locally in your browser. Only the cut-out face texture is sent peer-to-peer to players in your current room. Nothing is recorded or stored on our servers.</p>
+        </div>
+        <div className="panel glass col">
+          <h3>Microphone &amp; Voice</h3>
+          <p className="muted">Voice chat streams directly between players in your room over WebRTC. If you use speech-to-text for clues, your browser handles recognition using its built-in speech service. You can mute or type clues at any time.</p>
+        </div>
+        <div className="panel glass col">
+          <h3>Local Storage &amp; Game Rooms</h3>
+          <p className="muted">Your display name, character look, settings, and offline stats are stored locally in your browser (`localStorage`). Online room state is temporary and cleared when a room empties. Moderation reports include the reported player’s name, room code, and reason to keep public rooms safe.</p>
+        </div>
+        <div><Btn onClick={() => navigate('/')}>Back home</Btn></div>
+      </div>
+    </div>
+  );
+}
+
+export function TermsPage() {
+  useScene(AMBIENT);
+  return (
+    <div className="page scroll" style={{ animation: 'none' }}>
+      <div className="content" style={{ maxWidth: 720 }}>
+        <h1 className="page-title">Terms of Use</h1>
+        <div className="panel glass col">
+          <h3>Play Fair &amp; Be Kind</h3>
+          <p className="muted">Imposter Guys is a free party game for friends and public lobbies. Keep names, clues, chat messages, and camera feeds appropriate for all players. Harassment, hate speech, cheating, or inappropriate camera use may result in being muted, kicked, or blocked from public rooms.</p>
+        </div>
+        <div className="panel glass col">
+          <h3>Availability</h3>
+          <p className="muted">The game is provided as-is without warranty. Features and public rooms may be updated or restarted at any time.</p>
+        </div>
+        <div><Btn onClick={() => navigate('/')}>Back home</Btn></div>
+      </div>
+    </div>
+  );
+}
+
+export function NotFoundPage() {
+  useScene(AMBIENT);
+  return (
+    <div className="page scroll" style={{ animation: 'none' }}>
+      <div className="content" style={{ maxWidth: 540, margin: 'auto' }}>
+        <div className="panel glass col center">
+          <h1 className="page-title" style={{ margin: 0 }}>404</h1>
+          <h2>Page not found</h2>
+          <p className="muted">That room or page doesn’t exist — maybe there’s a typo in the link.</p>
+          <div className="row wrap" style={{ justifyContent: 'center', marginTop: 6 }}>
+            <Btn color="pink" onClick={() => navigate('/play')}>Play a game</Btn>
+            <Btn onClick={() => navigate('/')}>Back home</Btn>
+          </div>
         </div>
       </div>
     </div>

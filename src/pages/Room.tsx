@@ -34,6 +34,8 @@ export function Room({ code }: { code: string }) {
   const [sel, setSel] = useState<string | null>(null);
   const [micCheck, setMicCheck] = useState(false);
   const [rulesOpen, setRulesOpen] = useState(false);
+  const known = useRef<Record<string, PublicPlayer>>({});
+  if (s) for (const p of s.players) known.current[p.id] = p;
 
   // voice turn-taking: while someone says their word only their microphone is open
   const speaker = s?.phase === 'clues' ? s.turnOrder[s.turnIndex] ?? null : null;
@@ -93,11 +95,11 @@ export function Room({ code }: { code: string }) {
         const won = iAmImp ? !r.caughtIds.includes(me) : r.caught;
 
         if (inRound && p.phase) {
-          const name = (id: string) => s.players.find((x) => x.id === id)?.name ?? 'Someone';
+          const name = (id: string) => s.players.find((x) => x.id === id)?.name ?? known.current[id]?.name ?? 'Someone';
           recordGame({
             at: Date.now(), mode: 'online', word: r.word, imposter: r.imposterIds.map(name).join(' & '), caught: r.caught,
             me: { role: iAmImp ? 'imposter' : 'crew', won, points: r.deltas[me] ?? 0 }, players: Object.keys(r.deltas).map(name),
-          }, !iAmImp && r.imposterIds.includes(r.votes[me]));
+          }, !iAmImp && r.caughtIds.includes(r.votes[me]));
         }
       }
     }
@@ -245,7 +247,7 @@ export function Room({ code }: { code: string }) {
   if (show.enabled) return <Verdict s={s} v={show} />;
   const me = s.players.find((p) => p.id === s.you.id)!;
   const isHost = s.hostId === s.you.id;
-  const name = (id: string) => s.players.find((p) => p.id === id)?.name ?? '—';
+  const name = (id: string) => s.players.find((p) => p.id === id)?.name ?? known.current[id]?.name ?? 'Left player';
   const turnId = s.turnOrder[s.turnIndex];
   const inviteUrl = `${location.origin}/play/online?join=${s.code}`;
   const copy = async (text: string, msg: string) => {
@@ -317,7 +319,7 @@ export function Room({ code }: { code: string }) {
             </>
           )}
           {!waiting && s.phase === 'voting' && <VotePanel s={s} />}
-          {!waiting && s.phase === 'results' && s.result && <ResultsPanel s={s} isHost={isHost} name={name} final={final} onRules={() => setRulesOpen(true)} />}
+          {!waiting && s.phase === 'results' && s.result && <ResultsPanel s={s} isHost={isHost} name={name} known={known.current} final={final} onRules={() => setRulesOpen(true)} />}
           {!waiting && s.phase !== 'lobby' && s.phase !== 'reveal' && s.phase !== 'results' && s.you.role !== 'spectator' && <Peek s={s} />}
         </div>
         {(chatOpen || s.phase === 'lobby' || s.phase === 'discussion') && <Chat s={s} open={chatOpen} onClose={() => setChatOpen(false)} />}
@@ -390,7 +392,14 @@ function MicCheck({ onClose }: { onClose: () => void }) {
   const [listening, setListening] = useState(false);
   const [err, setErr] = useState('');
   const stop = useRef<(() => void) | null>(null);
-  useEffect(() => { if (micStore.get().state !== 'on') void mic.start(); return () => stop.current?.(); }, []);
+  useEffect(() => {
+    const wasOn = micStore.get().state === 'on';
+    if (!wasOn) void mic.start();
+    return () => {
+      stop.current?.();
+      if (!wasOn && micStore.get().state === 'on') mic.stop();
+    };
+  }, []);
   const test = () => {
     click();
     stop.current?.();
@@ -535,7 +544,8 @@ function CluePanel({ s, name, isHost }: { s: PublicState; name: (id: string) => 
   /** what the microphone understood, waiting for the player to press OK (or fix it) */
   const [pending, setPending] = useState<string | null>(null);
   const [listening, setListening] = useState(false);
-  const [typing, setTyping] = useState(!speechSupported());
+  const [typing, setTyping] = useState(!speechSupported() || m.state !== 'on' || m.muted);
+  const [spaceWarn, setSpaceWarn] = useState(false);
   const stop = useRef<(() => void) | null>(null);
   const turnId = s.turnOrder[s.turnIndex];
   const mine = turnId === s.you.id;
@@ -559,9 +569,10 @@ function CluePanel({ s, name, isHost }: { s: PublicState; name: (id: string) => 
   }, [mine, listening, m.muted]);
   useEffect(() => {
     if (!mine) return;
-    setText(''); setHeard(''); setPending(null);
+    setText(''); setHeard(''); setPending(null); setSpaceWarn(false);
     const ms = micStore.get();
-    if (speechSupported() && ms.state === 'on' && !ms.muted && !typing) listen();
+    if (speechSupported() && ms.state === 'on' && !ms.muted) listen();
+    else setTyping(true);
     return () => { stop.current?.(); stop.current = null; setListening(false); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mine, s.clueRound, s.game]);
@@ -581,9 +592,10 @@ function CluePanel({ s, name, isHost }: { s: PublicState; name: (id: string) => 
           <form className="confirm" data-testid="confirm" onSubmit={(e) => { e.preventDefault(); send(pending); }}>
 
             <div className="clue-form">
-              <input className="text big-word" id="confirm-word" aria-label="Edit spoken clue" maxLength={24} value={pending} autoComplete="off" autoCapitalize="off" enterKeyHint="send" onChange={(e) => setPending(e.target.value.replace(/\s+/g, ''))} />
+              <input className="text big-word" id="confirm-word" aria-label="Edit spoken clue" maxLength={24} value={pending} autoComplete="off" autoCapitalize="off" enterKeyHint="send" onChange={(e) => { const raw = e.target.value; setSpaceWarn(/\s/.test(raw)); setPending(raw.replace(/\s+/g, '')); }} />
               <Btn color="pink" type="submit" id="ok-word" disabled={!pending.trim()}>Send</Btn>
             </div>
+            {spaceWarn && <small className="muted" style={{ color: 'var(--red)' }}>One word only — spaces are removed.</small>}
             {speechSupported() && <Btn size="small" onClick={() => { click(); listen(); }}>Retry</Btn>}
           </form>
         ) : (
@@ -604,10 +616,11 @@ function CluePanel({ s, name, isHost }: { s: PublicState; name: (id: string) => 
             )}
             {typing && (
               <form className="clue-form" onSubmit={(e) => { e.preventDefault(); send(text); }}>
-                <input className="text" id="clue" maxLength={24} value={text} autoFocus placeholder="One word…" autoComplete="off" autoCapitalize="off" enterKeyHint="send" onChange={(e) => setText(e.target.value.replace(/\s+/g, ''))} />
+                <input className="text" id="clue" maxLength={24} value={text} autoFocus placeholder="One word…" autoComplete="off" autoCapitalize="off" enterKeyHint="send" onChange={(e) => { const raw = e.target.value; setSpaceWarn(/\s/.test(raw)); setText(raw.replace(/\s+/g, '')); }} />
                 <Btn color="pink" type="submit" id="send-clue" disabled={!text.trim()}>Send</Btn>
               </form>
             )}
+            {typing && spaceWarn && <small className="muted" style={{ color: 'var(--red)' }}>One word only — spaces aren’t allowed.</small>}
             {speechSupported() && !typing && <small className="muted fine" data-testid="speech-disclosure">Your browser may send audio to its speech service.</small>}
           </>
         )
@@ -779,10 +792,12 @@ function Peek({ s }: { s: PublicState }) {
   );
 }
 
-function ResultsPanel({ s, isHost, name, final, onRules }: { s: PublicState; isHost: boolean; name: (id: string) => string; final: boolean; onRules: () => void }) {
+function ResultsPanel({ s, isHost, name, known, final, onRules }: { s: PublicState; isHost: boolean; name: (id: string) => string; known: Record<string, PublicPlayer>; final: boolean; onRules: () => void }) {
   const r = s.result!;
   // the final ranking includes everyone; a single game's results only the players who played it
-  const board = (final ? [...s.players] : s.players.filter((p) => p.active)).sort((a, b) => b.score - a.score);
+  const presentIds = new Set(s.players.map((p) => p.id));
+  const departed = Object.keys(r.deltas).filter((id) => !presentIds.has(id) && known[id]).map((id) => known[id]);
+  const board = (final ? [...s.players, ...departed] : [...s.players.filter((p) => p.active), ...departed]).sort((a, b) => b.score - a.score);
   const many = r.imposterIds.length > 1;
   const champs = board.filter((p) => p.score === board[0].score);
   return (
