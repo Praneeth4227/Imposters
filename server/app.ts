@@ -114,7 +114,12 @@ export function createGameServer(config: ServerConfig = loadConfig(), deps: { re
           const here = r.members.filter((m) => m.connected);
           if (!here.length) continue;
           const host = r.members.find((m) => m.id === r.hostId) ?? here[0];
-          list.push({ code: r.code, host: host.name, color: host.look.color, players: here.length, max: MAX_ONLINE_PLAYERS, status: r.phase === 'lobby' ? 'lobby' : 'playing' });
+          const bots = r.members.filter((m) => m.isBot).length;
+          list.push({
+            code: r.code, host: host.name, color: host.look.color, players: here.length, max: MAX_ONLINE_PLAYERS,
+            ...(bots ? { bots } : {}),
+            status: r.phase === 'lobby' ? 'lobby' : 'playing',
+          });
         }
         // rooms still in the lobby first, then the fullest
         list.sort((a, b) => (a.status === b.status ? b.players - a.players : a.status === 'lobby' ? -1 : 1));

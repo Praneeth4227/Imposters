@@ -50,6 +50,7 @@ export interface PublicPlayer {
   /** has locked a vote in (the target stays private until results) */
   voted: boolean;
   isBot?: boolean;
+  botState?: 'thinking' | 'typing';
 }
 
 export interface Clue { playerId: string; text: string; round: number; edited?: boolean }
@@ -73,6 +74,8 @@ export interface RoundResult {
   winner: 'crew' | 'imposter';
   /** playerId -> points earned this round */
   deltas: Record<string, number>;
+  /** optional short vote reason (e.g. from AI Bots) */
+  voteReasons?: Record<string, string>;
 }
 
 export interface PublicState {
@@ -167,6 +170,8 @@ export interface PublicRoomInfo {
   color: string;
   players: number;
   max: number;
+  /** number of AI Bots in the room */
+  bots?: number;
   /** 'lobby' = waiting to start (best to join); 'playing' = a game is on (you watch until the next one) */
   status: 'lobby' | 'playing';
 }

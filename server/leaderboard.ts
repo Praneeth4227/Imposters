@@ -23,6 +23,7 @@ export class Leaderboard {
 
   /** `matchKey` identifies one finished game (room code + game number); repeats are ignored. */
   record(result: RoundResult, members: Member[], matchKey: string) {
+    if (members.some((m) => m.isBot)) return;
     for (const m of members) {
       if (!m.profile) continue;
       const once = `${matchKey}|${m.id}`;

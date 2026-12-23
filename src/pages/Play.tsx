@@ -160,7 +160,7 @@ export function OnlineSetup() {
                 <RoomGuy color={colorOf(room.color).hex} />
                 <div className="room-host">
                   <strong>{room.host}’s room</strong>
-                  <span>{room.players}/{room.max} players</span>
+                  <span>{room.players}/{room.max} players{room.bots ? ` · 🤖 ${room.bots} AI Bot${room.bots === 1 ? '' : 's'}` : ''}</span>
                   <div className="seat-meter" aria-hidden="true"><i style={{width: 100 * room.players / room.max + '%'}} /></div>
                 </div>
                 <Btn size="small" color="yellow" id={'join-' + room.code} disabled={busy || !nameOk} onClick={() => enter('join', true, room.code)}>Join →</Btn>

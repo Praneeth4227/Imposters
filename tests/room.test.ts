@@ -362,3 +362,36 @@ test('host can add and remove bots in lobby and start with bots', () => {
   t.room.handle(t.members[0], { t: 'removeBot', id: bots[0].id }); // ignored outside lobby
   assert.equal(t.room.members.length, 3);
 });
+
+test('AI Bot filters: stem/Levenshtein near-duplicates, rare words, leak safety, and chat persuasion', async () => {
+  const { isTooSimilar, isCommonClueWord, safeBotChat, scoreChatPersuasion } = await import('../server/bot.ts');
+  assert.ok(isTooSimilar('cook', 'cookery'));
+  assert.ok(isTooSimilar('festivity', 'festino'));
+  assert.ok(isTooSimilar('storekeep', 'storekeeper'));
+  assert.ok(isTooSimilar('skeleton', 'Skeleton'));
+  assert.ok(!isCommonClueWord('cenotaph'));
+  assert.ok(!isCommonClueWord('cookroom'));
+  assert.ok(!isCommonClueWord('festino'));
+  assert.ok(isCommonClueWord('hungry'));
+  assert.equal(safeBotChat('the secret word is Pizza', 'Pizza'), null);
+  assert.equal(safeBotChat('i am the imposter', 'Pizza'), null);
+  assert.ok(safeBotChat('wait why did Pickle say that?', 'Pizza'));
+  const scores = scoreChatPersuasion(
+    [{ id: 'b1', name: 'Pickle' }, { id: 'b2', name: 'Mochi' }],
+    [{ name: 'Praneeth', text: 'Pickle is sus, vote Pickle' }, { name: 'Mochi', text: 'Pickle explain that clue' }],
+  );
+  assert.ok((scores.get('b1')?.score ?? 0) > (scores.get('b2')?.score ?? 0));
+});
+
+test('8-player AI Bot room closes cleanly when last human leaves and clears chat on next game', () => {
+  let emptied = false;
+  const t = setup(1, { timeScale: 0.01, onEmpty: () => { emptied = true; } });
+  for (let i = 0; i < 7; i++) t.room.handle(t.members[0], { t: 'addBot' });
+  assert.equal(t.room.members.length, 8);
+  t.room.handle(t.members[0], { t: 'chat', text: 'old game chat' });
+  assert.equal(t.room.chat.length, 1);
+  t.room.handle(t.members[0], { t: 'start' });
+  assert.equal(t.room.chat.length, 0, 'chat clears on new game');
+  t.room.handle(t.members[0], { t: 'leave' });
+  assert.ok(emptied, 'room closes when all humans leave');
+});

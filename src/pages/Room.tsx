@@ -141,7 +141,8 @@ export function Room({ code }: { code: string }) {
       if (!height) return;
       const top = (header.getBoundingClientRect().bottom + 10) / height;
       // Allow for the two-line clue bubbles on portrait screens.
-      const reserve = window.innerWidth <= 760 && hud.getAttribute('data-phase') === 'clues' ? 74 : 46;
+      const phase = hud.getAttribute('data-phase');
+      const reserve = window.innerWidth <= 760 && phase === 'clues' ? 74 : phase === 'voting' ? 66 : 46;
       const bottom = (dock.getBoundingClientRect().top - reserve) / height;
       setStageBox(prev => prev?.top === top && prev.bottom === bottom ? prev : { top, bottom });
     };
@@ -178,7 +179,9 @@ export function Room({ code }: { code: string }) {
       if (!p.connected) { tag = 'AWAY'; tagKind = 'muted'; }
       else if (s.phase !== 'lobby' && !p.active) { tag = 'NEXT GAME'; tagKind = 'muted'; }
       else if (s.phase === 'lobby') {
-        if (p.id === s.hostId) tag = 'HOST'; else if (p.ready) { tag = 'READY'; tagKind = 'good'; }
+        if (p.id === s.hostId) tag = 'HOST';
+        else if (p.isBot) { tag = '🤖 AI BOT'; tagKind = 'muted'; }
+        else if (p.ready) { tag = 'READY'; tagKind = 'good'; }
         if (p.ready && p.id !== s.hostId) anim = 'dance';
       } else if (s.phase === 'reveal') anim = 'think';
       else if (s.phase === 'clues') { anim = p.id === turnId ? 'talk' : 'idle'; if (p.id === turnId) { tag = 'SPEAKING'; tagKind = 'pink'; } }
@@ -267,9 +270,9 @@ export function Room({ code }: { code: string }) {
   const phaseTitle: Record<PublicState['phase'], [string, string]> = {
     lobby: ['Lobby', `${s.players.length} player${s.players.length === 1 ? '' : 's'} · need ${MIN_PLAYERS}+`],
     reveal: ['Secret roles', `${gameOf} · hold your card to peek`],
-    clues: [turnId === s.you.id ? 'Your word!' : `${name(turnId)}'s word`, `${gameOf} · Round ${s.clueRound}/${s.settings.clueRounds}${s.category ? ` · ${s.category}` : ''}`],
-    discussion: ['Discuss!', 'Who is bluffing?'],
-    voting: [s.you.vote ? 'Vote locked in' : s.you.role === 'spectator' ? 'Voting' : 'Tap a character to vote', `${gameOf} · ${s.players.filter((p) => p.voted).length}/${s.players.filter((p) => p.active && p.connected).length} votes in`],
+    clues: [turnId === s.you.id ? 'Your word!' : `${name(turnId)}'s word${s.players.find((p) => p.id === turnId)?.botState === 'thinking' ? ' (thinking…)' : ''}`, `${gameOf} · Round ${s.clueRound}/${s.settings.clueRounds}${s.category ? ` · ${s.category}` : ''}`],
+    discussion: ['Discuss!', s.players.some((p) => p.botState === 'typing') ? 'AI Bots are typing…' : s.players.some((p) => p.isBot) ? 'AI Bots listen — convince them!' : 'Who is bluffing?'],
+    voting: [s.you.vote ? 'Vote locked in' : s.you.role === 'spectator' ? 'Voting' : 'Tap a character to vote', `${gameOf} · ${s.players.filter((p) => p.active && p.voted).length}/${s.players.filter((p) => p.active && (p.connected || p.isBot)).length} votes in`],
     results: [final ? 'Final rankings' : s.result?.caught ? 'Imposter caught!' : 'Imposter escaped!', final ? `${s.game} game${s.game === 1 ? '' : 's'} played` : gameOf],
   };
   const waiting = s.phase !== 'lobby' && !final && !me.active;
@@ -304,7 +307,7 @@ export function Room({ code }: { code: string }) {
             <>
               <RoleCard role={s.you.role ?? 'spectator'} word={s.you.word} category={s.category} hint={s.you.hint} onSeen={() => { if (!s.you.acked) net.send({ t: 'ack' }); }} />
               <div className="row">
-                <span className="muted grow">{s.you.acked ? 'Got it. Waiting for the others…' : 'The round starts when everyone has peeked.'}</span>
+                <span className="muted grow">{s.you.acked ? 'Got it. Waiting for the others…' : 'Press & hold the card to peek — starts when everyone has peeked.'}</span>
                 {isHost && <Btn size="small" onClick={() => net.send({ t: 'skip' })}>Start</Btn>}
               </div>
             </>
@@ -539,14 +542,22 @@ function LobbyPanel({ s, me, isHost, onMicCheck, onRules }: { s: PublicState; me
           <Btn size="small" id="rules" onClick={() => { click(); onRules(); }}>{isHost ? 'Rules' : 'How to play'}</Btn>
           <Btn size="small" id="mic-check" onClick={() => { click(); onMicCheck(); }}>Mic check</Btn>
           <Btn size="small" onClick={() => navigate(`/characters?back=${s.code}`)}>Customise</Btn>
-          {isHost && <Btn size="small" color="yellow" id="add-bot" disabled={s.players.length >= MAX_ONLINE_PLAYERS} onClick={() => net.send({ t: 'addBot' })}>+ Add bot</Btn>}
+          {isHost && <Btn size="small" color="yellow" id="add-bot" disabled={s.players.length >= MAX_ONLINE_PLAYERS} onClick={() => {
+            if (!s.players.some((p) => p.isBot)) toast('🤖 AI Bots think, bluff, chat & vote — they can even be the imposter!');
+            net.send({ t: 'addBot' });
+          }}>+ Add AI Bot</Btn>}
         </div>
       </div>
-      {isHost && s.players.some((p) => p.isBot) && (
-        <div className="row wrap" style={{ gap: 6 }}>
-          {s.players.filter((p) => p.isBot).map((b) => (
-            <button key={b.id} type="button" className="chip" title={`Remove ${b.name}`} onClick={() => { click(); net.send({ t: 'removeBot', id: b.id }); }}>{b.name} ×</button>
-          ))}
+      {s.players.some((p) => p.isBot) && (
+        <div className="col" style={{ gap: 6 }}>
+          <small className="muted">AI Bots think, bluff, chat &amp; vote — not fixed lines. They can even be the imposter.</small>
+          {isHost && (
+            <div className="row wrap" style={{ gap: 6 }}>
+              {s.players.filter((p) => p.isBot).map((b) => (
+                <button key={b.id} type="button" className="chip" title={`Remove ${b.name}`} onClick={() => { click(); net.send({ t: 'removeBot', id: b.id }); }}>🤖 AI BOT · {b.name} ×</button>
+              ))}
+            </div>
+          )}
         </div>
       )}
       <RulesSummary s={s} />
@@ -867,20 +878,23 @@ function ResultsPanel({ s, isHost, name, known, final, onRules }: { s: PublicSta
       {!final && <div className="votes-list" aria-label="Who voted for whom">
         {Object.keys(r.deltas).map((id) => (
           <div key={id} className={r.imposterIds.includes(r.votes[id]) ? 'hit' : ''}>
-            <b>{name(id)}</b> → {r.votes[id] ? name(r.votes[id]) : <i>no vote</i>} {r.deltas[id] > 0 && <span className="delta">+{r.deltas[id]}</span>}
+            <b>{name(id)}</b> → {r.votes[id] ? name(r.votes[id]) : <i>no vote</i>}
+            {r.voteReasons?.[id] && <small className="muted"> — {r.voteReasons[id]}</small>}
+            {r.deltas[id] > 0 && <span className="delta">+{r.deltas[id]}</span>}
           </div>
         ))}
       </div>}
+      {s.players.some((p) => p.isBot) && (
+        <p className="muted center" style={{ fontSize: 12 }}>Played with {s.players.filter((p) => p.isBot).length} AI Bot{s.players.filter((p) => p.isBot).length === 1 ? '' : 's'}</p>
+      )}
       <h3 className="center">{final ? 'Final rankings' : 'Rankings so far'}</h3>
       <div className="list" aria-label="Scoreboard">
-        {/* only the top 5 (and your own place, if you're further down) */}
-        {board.filter((p, i) => i < 5 || p.id === s.you.id).map((p) => (
-          <div className="li" key={p.id} style={{ padding: '5px 12px' }}>
+        {board.map((p) => (
+          <div className="li" key={p.id} style={{ padding: '5px 12px', gap: 8 }}>
             <span className={`rank r${board.findIndex((other) => other.score === p.score) + 1}`} style={{ width: 28, height: 28, fontSize: 14 }}>{board.findIndex((other) => other.score === p.score) + 1}</span><ColorDot hex={colorOf(p.look.color).hex} />
-            <span className="grow">{p.name}</span>{!final && (r.deltas[p.id] ?? 0) > 0 && <span className="delta">+{r.deltas[p.id]}</span>}<span className="pts">{p.score}</span>
+            <span className="grow">{p.name}{p.isBot ? ' 🤖' : ''}</span>{!final && (r.deltas[p.id] ?? 0) > 0 && <span className="delta">+{r.deltas[p.id]}</span>}<span className="pts">{p.score}</span>
           </div>
         ))}
-        {board.length > 5 && <p className="muted center" style={{ fontSize: 13 }}>+{board.length - 5 - (board.findIndex((p) => p.id === s.you.id) >= 5 ? 1 : 0)} more players</p>}
       </div>
       {isHost ? (
         <div className="row wrap end-row">

@@ -6,7 +6,7 @@ import {
   type ChatLine, type ClientMsg, type ReportCode, type Clue, type Look, type Phase, type PublicState, type RoomSettings, type RoundResult, type ServerMsg,
 } from '../shared/types.ts';
 import { WORD_BANK, cleanText, clueGivesAwayWord, hintFor, pickWord, shuffle } from '../shared/words.ts';
-import { generateBotChat, generateBotClue, generateBotVote, pickBotName } from './bot.ts';
+import { generateBotChat, generateBotClue, generateBotVote, pickBotName, pickPersonality, type BotPersonality } from './bot.ts';
 
 type Send = (m: ServerMsg) => void;
 /** Closes the socket that currently owns a seat (used when it is replaced or the player is removed). */
@@ -25,6 +25,8 @@ export interface Member {
   score: number;
   active: boolean;
   isBot?: boolean;
+  personality?: BotPersonality;
+  botState?: 'thinking' | 'typing';
   send: Send | null;
   /** closes the socket that owns this seat */
   close: Close | null;
@@ -88,6 +90,11 @@ export class Room {
   notice: string | null = null;
   private timer: ReturnType<typeof setTimeout> | null = null;
   private botTimers = new Set<ReturnType<typeof setTimeout>>();
+  private botGen = 0;
+  private llmCalls = 0;
+  static readonly MAX_LLM_CALLS_PER_ROOM = 100;
+  private usedBotLines = new Set<string>();
+  private voteReasons = new Map<string, string>();
   private used = new Set<string>();
   private usedCustom = new Set<string>();
   private customWords: string[] = [];
@@ -234,8 +241,25 @@ export class Room {
   }
 
   private clearBotTimers() {
+    this.botGen++;
     for (const t of this.botTimers) clearTimeout(t);
     this.botTimers.clear();
+    for (const m of this.members) m.botState = undefined;
+  }
+
+  private canUseLLM(): boolean {
+    if (this.llmCalls >= Room.MAX_LLM_CALLS_PER_ROOM) return false;
+    this.llmCalls++;
+    return true;
+  }
+
+  private pushBotChat(bot: Member, res: { text: string; emote?: string } | null) {
+    if (!res) return;
+    const prev = this.chat[this.chat.length - 1];
+    if (prev && prev.text.toLowerCase() === res.text.toLowerCase()) return;
+    this.chat.push({ id: this.chatId++, from: bot.id, name: bot.name, text: res.text });
+    if (this.chat.length > 40) this.chat.shift();
+    if (res.emote) for (const p of this.members) p.send?.({ t: 'emote', from: bot.id, kind: res.emote });
   }
 
   private scheduleBot(ms: number, fn: () => void) {
@@ -276,6 +300,7 @@ export class Room {
           score: 0,
           active: false,
           isBot: true,
+          personality: pickPersonality(),
           send: null,
           close: null,
           dropTimer: null,
@@ -364,22 +389,26 @@ export class Room {
             const mentioned = bots.find((b) => text.toLowerCase().includes(b.name.toLowerCase()));
             const responder = mentioned ?? bots[Math.floor(Math.random() * bots.length)];
             const clueList = this.clues.map((c) => ({ name: this.get(c.playerId)?.name ?? 'Someone', text: c.text }));
+            const gen = this.botGen;
+            responder.botState = 'typing';
             this.scheduleBot(1000 + Math.random() * 1200, () => {
-              if (this.closed || this.phase !== 'discussion') return;
+              if (this.closed || this.botGen !== gen || this.phase !== 'discussion') return;
               const role: 'crew' | 'imposter' = this.imposters.has(responder.id) ? 'imposter' : 'crew';
               void generateBotChat({
                 botName: responder.name,
+                personality: responder.personality,
                 role,
                 word: role === 'crew' ? this.word : null,
                 category: this.category ?? 'Things',
                 clues: clueList,
                 recentChat: this.chat.map((c) => ({ name: c.name, text: c.text })),
+                usedLines: this.usedBotLines,
                 replyTo: { name: m.name, text },
+                allowLLM: this.canUseLLM(),
               }).then((res) => {
-                if (this.closed || this.phase !== 'discussion' || !res) return;
-                this.chat.push({ id: this.chatId++, from: responder.id, name: responder.name, text: res.text });
-                if (this.chat.length > 40) this.chat.shift();
-                if (res.emote) for (const p of this.members) p.send?.({ t: 'emote', from: responder.id, kind: res.emote });
+                responder.botState = undefined;
+                if (this.closed || this.botGen !== gen || this.phase !== 'discussion') return;
+                this.pushBotChat(responder, res);
                 this.broadcast();
               });
             });
@@ -545,7 +574,10 @@ export class Room {
     this.turnIndex = 0;
     this.clueRound = 1;
     this.clues = [];
+    this.chat = [];
+    this.usedBotLines.clear();
     this.votes.clear();
+    this.voteReasons.clear();
     this.acks.clear();
     this.result = null;
     this.notice = null;
@@ -590,8 +622,10 @@ export class Room {
     if (current?.isBot) {
       const roundSnap = this.clueRound;
       const idxSnap = this.turnIndex;
+      const gen = this.botGen;
       const cluesSoFar = this.clues.map((c) => ({ name: this.get(c.playerId)?.name ?? 'Someone', text: c.text }));
       const role: 'crew' | 'imposter' = this.imposters.has(current.id) ? 'imposter' : 'crew';
+      current.botState = 'thinking';
       // Situational timing: Crew bots answer fast when clues are fresh; Imposter bots think slightly longer when deducing from Round 1 clues
       const delay = role === 'crew'
         ? (cluesSoFar.length <= 2 ? 600 + Math.random() * 700 : 1000 + Math.random() * 1100)
@@ -599,12 +633,15 @@ export class Room {
       this.scheduleBot(delay, () => {
         void generateBotClue({
           botName: current.name,
+          personality: current.personality,
           role,
           word: role === 'crew' ? this.word : null,
           category: this.category ?? 'Things',
           cluesSoFar,
+          allowLLM: this.canUseLLM(),
         }).then((clue) => {
-          if (this.closed || this.phase !== 'clues' || this.clueRound !== roundSnap || this.turnIndex !== idxSnap) return;
+          current.botState = undefined;
+          if (this.closed || this.botGen !== gen || this.phase !== 'clues' || this.clueRound !== roundSnap || this.turnIndex !== idxSnap) return;
           this.submitClue(current.id, clue, false);
         });
       });
@@ -646,25 +683,29 @@ export class Room {
     if (this.settings.discussSecs <= 0) return this.beginVoting();
     this.phase = 'discussion';
     this.arm(this.settings.discussSecs * 1000, () => this.beginVoting());
+    const gen = this.botGen;
     const bots = this.roundPlayers().filter((m) => m.isBot);
     const clueList = this.clues.map((c) => ({ name: this.get(c.playerId)?.name ?? 'Someone', text: c.text }));
     bots.forEach((bot, i) => {
       if (i > 2 && Math.random() < 0.5) return; // keep chat natural, not spammy
+      bot.botState = 'typing';
       this.scheduleBot(1600 + i * 1800 + Math.random() * 1600, () => {
-        if (this.closed || this.phase !== 'discussion') return;
+        if (this.closed || this.botGen !== gen || this.phase !== 'discussion') return;
         const role: 'crew' | 'imposter' = this.imposters.has(bot.id) ? 'imposter' : 'crew';
         void generateBotChat({
           botName: bot.name,
+          personality: bot.personality,
           role,
           word: role === 'crew' ? this.word : null,
           category: this.category ?? 'Things',
           clues: clueList,
           recentChat: this.chat.map((c) => ({ name: c.name, text: c.text })),
+          usedLines: this.usedBotLines,
+          allowLLM: this.canUseLLM(),
         }).then((res) => {
-          if (this.closed || this.phase !== 'discussion' || !res) return;
-          this.chat.push({ id: this.chatId++, from: bot.id, name: bot.name, text: res.text });
-          if (this.chat.length > 40) this.chat.shift();
-          if (res.emote) for (const p of this.members) p.send?.({ t: 'emote', from: bot.id, kind: res.emote });
+          bot.botState = undefined;
+          if (this.closed || this.botGen !== gen || this.phase !== 'discussion') return;
+          this.pushBotChat(bot, res);
           this.broadcast();
         });
       });
@@ -675,11 +716,14 @@ export class Room {
   private beginVoting() {
     this.phase = 'voting';
     this.votes.clear();
+    this.voteReasons.clear();
     this.arm(this.settings.voteSecs * 1000, () => this.finish());
+    const gen = this.botGen;
     const active = this.roundPlayers();
     const hasObviousSus = this.clues.some((c) => c.text === '…' || c.text.length < 3);
     for (const bot of active) {
       if (!bot.isBot) continue;
+      bot.botState = 'thinking';
       const role: 'crew' | 'imposter' = this.imposters.has(bot.id) ? 'imposter' : 'crew';
       // Situational acting: vote ASAP if someone gave an obvious blunder, otherwise act like they're weighing options
       const voteDelay = role === 'crew' && hasObviousSus
@@ -688,7 +732,7 @@ export class Room {
           ? 1800 + Math.random() * 2200
           : 1200 + Math.random() * 2200;
       this.scheduleBot(voteDelay, () => {
-        if (this.closed || this.phase !== 'voting' || this.votes.has(bot.id)) return;
+        if (this.closed || this.botGen !== gen || this.phase !== 'voting' || this.votes.has(bot.id)) return;
         const candidates = active
           .filter((p) => p.id !== bot.id)
           .map((p) => ({
@@ -699,15 +743,19 @@ export class Room {
         void generateBotVote({
           botId: bot.id,
           botName: bot.name,
+          personality: bot.personality,
           role,
           imposterIds: this.imposters,
           word: role === 'crew' ? this.word : null,
           category: this.category ?? 'Things',
           candidates,
           recentChat: this.chat.map((c) => ({ name: c.name, text: c.text })),
-        }).then((targetId) => {
-          if (this.closed || this.phase !== 'voting' || !targetId) return;
-          this.castVote(bot, targetId);
+          allowLLM: this.canUseLLM(),
+        }).then((res) => {
+          bot.botState = undefined;
+          if (this.closed || this.botGen !== gen || this.phase !== 'voting' || !res) return;
+          this.voteReasons.set(bot.id, res.reason);
+          this.castVote(bot, res.targetId);
         });
       });
     }
@@ -743,6 +791,7 @@ export class Room {
       category: this.category ?? '',
       votes: Object.fromEntries(this.votes),
     });
+    if (this.voteReasons.size) result.voteReasons = Object.fromEntries(this.voteReasons);
     for (const p of players) p.score += result.deltas[p.id] ?? 0;
     this.result = result;
     this.phase = 'results';
@@ -763,7 +812,10 @@ export class Room {
     this.category = null;
     this.turnOrder = [];
     this.clues = [];
+    this.chat = [];
+    this.usedBotLines.clear();
     this.votes.clear();
+    this.voteReasons.clear();
     this.result = null;
     for (const m of this.members) { m.ready = false; m.active = false; }
     this.broadcast();
@@ -786,7 +838,7 @@ export class Room {
       matchOver: this.matchOver,
       players: this.members.map((p) => ({
         id: p.id, name: p.name, look: p.look, ready: p.ready, connected: p.connected, camOn: p.camOn, micOn: p.micOn,
-        score: p.score, active: p.active, voted: this.phase === 'voting' && this.votes.has(p.id), ...(p.isBot ? { isBot: true } : {}),
+        score: p.score, active: p.active, voted: this.phase === 'voting' && this.votes.has(p.id), ...(p.isBot ? { isBot: true } : {}), ...(p.botState ? { botState: p.botState } : {}),
       })),
       settings: this.settings,
       // the imposter only learns the category when hints are on
