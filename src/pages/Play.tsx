@@ -59,6 +59,8 @@ export function OnlineSetup() {
   const face = useStore(faceStore);
   const netState = useStore(netStore);
   const [tab, setTab] = useState<'home' | 'create' | 'join' | 'public'>(query.get('join') ? 'join' : 'home');
+  const clearNetErr = () => { if (netStore.get().status === 'error') netStore.set({ status: 'idle', state: null, myId: null, skew: 0 }); };
+  const switchTab = (next: 'home' | 'create' | 'join' | 'public') => { clearNetErr(); setTab(next); };
   const [code, setCode] = useState((query.get('join') ?? '').toUpperCase().slice(0, 5));
   const [busy, setBusy] = useState(false);
   /** the server says Play Now (public matchmaking) is open */
@@ -67,7 +69,7 @@ export function OnlineSetup() {
   const [failed, setFailed] = useState(false);
   const [refresh, setRefresh] = useState(0);
   const camOn = face.state === 'on';
-  useEffect(() => { void wakeServer(); }, []);
+  useEffect(() => { void wakeServer(); return clearNetErr; }, []);
   useEffect(() => {
     if (tab !== 'public' || busy) return;
     const controller = new AbortController();
@@ -95,7 +97,7 @@ export function OnlineSetup() {
   const c = colorOf(profile.look.color);
 
   const scene = useMemo<SceneSpec>(() => ({
-    mode: 'solo', frame: { wide: [0.68, 0.52], tall: [0.5, 0.27] },
+    mode: 'solo', frame: { wide: [0.68, 0.57], tall: [0.5, 0.27] },
     actors: [{ id: 'me', look: profile.look, face: camOn ? 'local' : null, anim: 'idle' }],
   }), [profile.look, camOn]);
   useScene(scene);
@@ -124,7 +126,7 @@ export function OnlineSetup() {
         if (tab === 'join' && code.length === 5) enter('join', false, code);
       }}>
         <div className="row picker-title">
-          {tab !== 'home' && <button type="button" className="icon-btn small" aria-label="Back" disabled={busy} onClick={() => setTab('home')}>←</button>}
+          {tab !== 'home' && <button type="button" className="icon-btn small" aria-label="Back" disabled={busy} onClick={() => switchTab('home')}>←</button>}
           <h2>{tab === 'home' ? 'Play Online' : tab === 'public' ? 'Public rooms' : tab === 'create' ? 'Create room' : 'Join with code'}</h2>
           {tab === 'public' && <button type="button" className="icon-btn small reload-rooms" aria-label="Refresh rooms" disabled={busy} onClick={() => setRefresh(n => n + 1)}>
             <svg key={refresh} width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"><path d="M20 10a8 8 0 1 0-1 7M20 4v6h-6" /></svg>
@@ -136,17 +138,17 @@ export function OnlineSetup() {
           {tab === 'home' && <Btn size="small" onClick={() => navigate('/characters?back=online')}>Style</Btn>}
         </div>}
         {tab === 'home' && <>
-          {playNow && <Btn color="mint" size="big" block id="play-now" disabled={busy || !nameOk} onClick={() => { setRooms(null); setFailed(false); setTab('public'); }}>Play Now</Btn>}
+          {playNow && <Btn color="mint" size="big" block id="play-now" disabled={busy || !nameOk} onClick={() => { setRooms(null); setFailed(false); switchTab('public'); }}>Play Now</Btn>}
           <div className="online-actions">
-            <Btn color="pink" id="go" disabled={busy || !nameOk} onClick={() => setTab('create')}>Create room</Btn>
-            <Btn id="tab-join" disabled={busy} onClick={() => setTab('join')}>Join with code</Btn>
+            <Btn color="pink" id="go" disabled={busy || !nameOk} onClick={() => switchTab('create')}>Create room</Btn>
+            <Btn id="tab-join" disabled={busy} onClick={() => switchTab('join')}>Join with code</Btn>
           </div>
           <div className="mini-row"><span aria-live="polite">{face.loading ? 'Loading face tracking…' : camOn && face.mode === 'basic' ? 'Basic camera' : camOn && !face.tracking ? 'Centre your face' : 'Live face'}</span><Toggle on={camOn || face.state === 'starting'} onChange={(v) => void toggleCamera(v)} label="Live face camera" /></div>
         </>}
         {tab === 'public' && <>
           <div className="picker-info">
             <span aria-live="polite">{failed ? 'Offline' : rooms === null ? 'Searching…' : rooms.length === 1 ? '1 open room' : rooms.length + ' open rooms'}</span>
-            <button type="button" disabled={busy} onClick={() => setTab('home')} aria-label="Edit display name"><ColorDot hex={c.hex} />{profile.name} ✎</button>
+            <button type="button" disabled={busy} onClick={() => switchTab('home')} aria-label="Edit display name"><ColorDot hex={c.hex} />{profile.name} ✎</button>
           </div>
           <div className="room-list">
             {failed || !rooms?.length ? <div className="room-empty">

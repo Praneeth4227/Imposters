@@ -22,7 +22,7 @@ export function Characters() {
   const look = profile.look;
 
   const scene = useMemo<SceneSpec>(() => ({
-    mode: 'solo', frame: { wide: [0.33, 0.52], tall: [0.5, 0.28] },
+    mode: 'solo', frame: { wide: [0.28, 0.52], tall: [0.5, 0.28] },
     actors: [{ id: 'me', look, face: camOn && tab !== 'face' ? 'local' : camOn ? 'local' : null, anim: 'idle' }],
   }), [look, camOn, tab]);
   useScene(scene);

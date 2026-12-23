@@ -4,7 +4,7 @@ import { sound } from './lib/audio';
 import { useRoute } from './lib/router';
 import { setStage } from './lib/stage';
 import { Home } from './pages/Home';
-import { HowTo, Leaderboard, ProfilePage, SettingsPage } from './pages/Info';
+import { HowTo, Leaderboard, NotFoundPage, PrivacyPage, ProfilePage, SettingsPage, TermsPage } from './pages/Info';
 import { Offline } from './pages/Offline';
 import { OnlineSetup, PlayMenu } from './pages/Play';
 import { Room } from './pages/Room';
@@ -25,8 +25,12 @@ export function App() {
       '/play': 'Play Imposter Guys – online or pass-the-phone',
       '/characters': 'Customise your Guy – Imposter Guys',
       '/leaderboard': 'Leaderboard – Imposter Guys',
+      '/profile': 'Profile – Imposter Guys',
+      '/settings': 'Settings – Imposter Guys',
+      '/privacy': 'Privacy Policy – Imposter Guys',
+      '/terms': 'Terms of Use – Imposter Guys',
     };
-    document.title = t[path] ?? (path.startsWith('/room/') ? 'Game room – Imposter Guys' : 'Imposter Guys – Free Online Imposter Word Game to Play with Friends');
+    document.title = t[path] ?? (path.startsWith('/room/') ? 'Game room – Imposter Guys' : path === '/' ? 'Imposter Guys – Free Online Imposter Word Game to Play with Friends' : 'Page not found – Imposter Guys');
   }, [path]);
 
   useEffect(() => {
@@ -62,7 +66,9 @@ export function App() {
   else if (path === '/leaderboard') page = <Leaderboard />;
   else if (path === '/profile') page = <ProfilePage />;
   else if (path === '/settings') page = <SettingsPage />;
-  else page = <Home />;
+  else if (path === '/privacy') page = <PrivacyPage />;
+  else if (path === '/terms') page = <TermsPage />;
+  else page = <NotFoundPage />;
 
   return (
     <>

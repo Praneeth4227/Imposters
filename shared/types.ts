@@ -27,7 +27,7 @@ export interface RoomSettings {
 export const DEFAULT_SETTINGS: RoomSettings = { imposters: 1, clueRounds: 2, turnSecs: 30, discussSecs: 60, voteSecs: 45, hints: 1 };
 /** The host chooses freely; the only cap is the number of players actually in the game. */
 export const maxImposters = (players: number) => Math.max(1, players);
-export const MIN_PLAYERS = 2;
+export const MIN_PLAYERS = 3;
 export const MAX_PLAYERS = 10;
 export const MAX_ONLINE_PLAYERS = 15;
 export const REVEAL_SECS = 20;

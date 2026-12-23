@@ -46,6 +46,7 @@ export function Offline() {
   const [seen, setSeen] = useState(false);
   const [pick, setPick] = useState<string | null>(null);
   const [pointing, setPointing] = useState(false);
+  const [confirmQuit, setConfirmQuit] = useState(false);
   const roundNo = useRef(0);
 
   const byId = (id: string) => players.find((p) => p.id === id)!;
@@ -109,7 +110,7 @@ export function Offline() {
     recordGame({
       at: Date.now(), mode: 'offline', word: round.word, imposter: byId(round.imposterId).name, caught: result.caught,
       me: { role: ownerImp ? 'imposter' : 'crew', won: ownerWon, points: result.deltas[owner.id] ?? 0 }, players: players.map((p) => p.name),
-    }, !ownerImp && votes[owner.id] === round.imposterId);
+    }, !ownerImp && result.caught && votes[owner.id] === round.imposterId);
     sound.play('win');
     setStep({ k: 'results' });
   };
@@ -152,11 +153,23 @@ export function Offline() {
   useScene(scene);
 
   const exit = () => navigate('/play');
+  const quitModal = confirmQuit && (
+    <div className="modal" role="dialog" aria-modal="true" aria-label="Quit game" onClick={() => setConfirmQuit(false)}>
+      <div className="panel col" style={{ maxWidth: 380 }} onClick={(e) => e.stopPropagation()}>
+        <h3>Quit this game?</h3>
+        <p className="muted">Scores from this round will be lost.</p>
+        <div className="row wrap">
+          <Btn color="pink" onClick={() => { setConfirmQuit(false); exit(); }}>Yes, quit</Btn>
+          <Btn onClick={() => setConfirmQuit(false)}>Keep playing</Btn>
+        </div>
+      </div>
+    </div>
+  );
   const top = (title: string, sub?: string, timer?: React.ReactNode) => (
     <div className="hud-top">
       <div className="code-box" style={{ padding: '8px 14px' }}><div><small>Offline</small><b style={{ fontSize: 18, letterSpacing: '.04em' }}>Round {round?.n ?? 1}</b></div></div>
       <PhasePill title={title} sub={sub} timer={timer} />
-      <div className="hud-actions"><SoundButton /><button className="icon-btn" aria-label="Quit game" title="Quit" onClick={() => { click(); exit(); }}>{Icon.exit}</button></div>
+      <div className="hud-actions"><SoundButton /><button className="icon-btn" aria-label="Quit game" title="Quit" onClick={() => { click(); setConfirmQuit(true); }}>{Icon.exit}</button></div>
     </div>
   );
 
@@ -204,6 +217,7 @@ export function Offline() {
           <div className="who" style={{ color: colorOf(p.look.color).hex, WebkitTextStroke: '2px var(--ink)' }}>{p.name}</div>
           <p className="muted">Nobody else should be able to see the screen.</p>
           <Btn color="pink" size="big" block id="im-here" onClick={() => setStep(step.next === 'reveal' ? { k: 'reveal', i: step.i } : { k: 'vote', i: step.i })}>I'm {p.name}</Btn>
+          {step.next === 'reveal' && <Btn size="small" onClick={() => { setSeen(false); setStep({ k: 'setup' }); }}>Back to setup</Btn>}
         </div>
       </div>
     );
@@ -217,6 +231,7 @@ export function Offline() {
           <h2>{p.name}, this is for your eyes only</h2>
           <div style={{ width: '100%' }}><RoleCard role={imp ? 'imposter' : 'crew'} word={imp ? null : round.word} category={round.category} onSeen={() => setSeen(true)} /></div>
           <Btn color="mint" size="big" block id="hide-pass" disabled={!seen} onClick={() => afterReveal(step.i)}>{seen ? (step.i + 1 < order.length ? 'Hidden — pass it on' : 'Hidden — start the clues') : 'Peek first'}</Btn>
+          <Btn size="small" onClick={() => { setSeen(false); setStep({ k: 'setup' }); }}>Back to setup</Btn>
         </div>
       </div>
     );
@@ -246,9 +261,10 @@ export function Offline() {
         {top(`${p.name}'s clue`, `Say it out loud · ${round.category}${laps > 1 ? ` · lap ${step.lap}/${laps}` : ''}`)}
         <div className="dock"><div className="main panel glass col">
           <div className="order">{order.map((id, i) => <span key={id} className={`chip${i === step.i ? ' cur' : i < step.i ? ' done' : ''}`}>{i + 1}. {byId(id).name}</span>)}</div>
-          <p className="muted">One word (three at most) that proves you know the secret — without giving it away. The imposter only knows the category.</p>
+          <p className="muted">Say one word that proves you know the secret — without giving it away. The imposter only knows the category.</p>
           <Btn color="pink" size="big" block id="next-clue" onClick={() => nextClue(step)}>{step.i + 1 < order.length || step.lap < laps ? `Done — next: ${byId(order[(step.i + 1) % order.length]).name}` : 'Done — time to discuss'}</Btn>
         </div></div>
+        {quitModal}
       </div>
     );
   }
@@ -260,6 +276,7 @@ export function Offline() {
           <p className="muted">Argue, accuse, defend. When the table is ready (or the timer runs out), everyone votes in secret.</p>
           <Btn color="pink" size="big" block id="vote-now" onClick={openVote}>Vote now</Btn>
         </div></div>
+        {quitModal}
       </div>
     );
   }
@@ -269,6 +286,7 @@ export function Offline() {
   return (
     <div className="hud">
       {top(r.caught ? 'Imposter caught!' : 'Imposter escaped!', `Round ${round.n}`)}
+      {quitModal}
       <div className="dock"><div className="main panel glass col tall">
         <div className="result-hero">
           <div className={`big ${r.caught ? 'crew' : 'imp'}`} data-testid="result-title">{r.caught ? 'The crew wins!' : 'The imposter wins!'}</div>
