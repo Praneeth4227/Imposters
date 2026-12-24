@@ -231,10 +231,10 @@ export function Room({ code }: { code: string }) {
     };
     return {
       mode: 'ring', actors, voting:s.phase==='voting', box: hasRows ? stageBox : undefined, namesBelow: true, focus: s.matchOver ? null : turnId ?? (s.phase === 'results' ? r?.imposterId : null),
-      wideZoom: s.phase === 'results' && shown.length <= 5 ? (s.matchOver ? 1.1 : 1.18) : undefined,
+      wideZoom: s.phase === 'results' && shown.length <= 5 ? (s.matchOver ? 0.86 : 0.94) : undefined,
       // on tall (phone) screens the Guys stand lower while words are in play, so the word bubbles clear the top bar
       // (phones put 4+ players in two rows, which need to sit a bit lower to clear the top bar)
-      frame: s.matchOver ? { wide: [0.5, 0.40], tall: [0.5, 0.48] } : s.phase === 'results' ? { wide: [0.5, 0.34], tall: [0.5, 0.46] } : s.phase === 'clues' || s.phase === 'discussion' || s.phase === 'voting' ? { wide: [0.5, 0.375], tall: [0.5, s.phase === 'voting' ? 0.48 : 0.40] } : { wide: [0.5, 0.37], tall: [0.5, 0.4 + rowsDrop] },
+      frame: s.matchOver ? { wide: [0.5, 0.45], tall: [0.5, 0.49] } : s.phase === 'results' ? { wide: [0.5, 0.40], tall: [0.5, 0.46] } : s.phase === 'clues' || s.phase === 'discussion' || s.phase === 'voting' ? { wide: [0.5, 0.375], tall: [0.5, s.phase === 'voting' ? 0.48 : 0.40] } : { wide: [0.5, 0.37], tall: [0.5, 0.4 + rowsDrop] },
       // tap a Guy: see their words, fix your own, or (while voting) vote for them
       // in the lobby and between games this opens the player card (mute, block, report, remove)
       onTap: (id) => { const p = s.players.find((x) => x.id === id); if (p && (p.active || s.phase === 'lobby' || s.phase === 'results')) setSel(id); },
@@ -901,7 +901,7 @@ function ResultsPanel({ s, isHost, name, known, final, onRules }: { s: PublicSta
         <div className="row wrap end-row">
           <span className="grow"><Btn color="pink" block id="next-round" onClick={() => net.send({ t: 'next' })}>{final ? 'New match' : `Next game (${s.game + 1})`}</Btn></span>
           {!final && <Btn id="end-match" onClick={() => net.send({ t: 'end' })}>End & show rankings</Btn>}
-          <Btn size="small" id="rules" onClick={() => { click(); onRules(); }}>Rules</Btn>
+          <Btn size="small" id="rules" onClick={() => { click(); onRules(); }}>Game settings</Btn>
           <Btn size="small" onClick={shareResult}>Share result</Btn>
           {final && <Btn onClick={() => net.send({ t: 'lobby' })}>Back to lobby</Btn>}
         </div>
