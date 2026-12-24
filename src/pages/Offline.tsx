@@ -319,7 +319,7 @@ export function Offline() {
           {players.map((p) => <div key={p.id} className={r.votes[p.id] === r.imposterId ? 'hit' : ''}><b>{p.name}</b> → {r.votes[p.id] ? byId(r.votes[p.id]).name : <i>no vote</i>} {r.deltas[p.id] > 0 && <span className="delta">+{r.deltas[p.id]}</span>}</div>)}
         </div>
         <div className="list">
-          {board.map((p, i) => (
+          {board.slice(0, 3).map((p, i) => (
             <div className="li" key={p.id} style={{ padding: '5px 12px' }}>
               <span className={`rank r${i + 1}`} style={{ width: 28, height: 28, fontSize: 14 }}>{i + 1}</span><ColorDot hex={colorOf(p.look.color).hex} />
               <span className="grow">{p.name}</span>{r.deltas[p.id] > 0 && <span className="delta">+{r.deltas[p.id]}</span>}<span className="pts" data-score={p.name}>{p.score}</span>

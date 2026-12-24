@@ -890,7 +890,7 @@ function ResultsPanel({ s, isHost, name, known, final, onRules }: { s: PublicSta
       </div>}
       <h3 className="center">{final ? 'Final rankings' : 'Rankings so far'}</h3>
       <div className="list" aria-label="Scoreboard">
-        {board.map((p) => (
+        {board.slice(0, 3).map((p) => (
           <div className="li" key={p.id} style={{ padding: '5px 12px', gap: 8 }}>
             <span className={`rank r${board.findIndex((other) => other.score === p.score) + 1}`} style={{ width: 28, height: 28, fontSize: 14 }}>{board.findIndex((other) => other.score === p.score) + 1}</span><ColorDot hex={colorOf(p.look.color).hex} />
             <span className="grow">{p.isBot ? `🤖 ${p.name}` : p.name}</span>{!final && (r.deltas[p.id] ?? 0) > 0 && <span className="delta">+{r.deltas[p.id]}</span>}<span className="pts">{p.score}</span>
