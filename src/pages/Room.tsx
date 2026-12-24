@@ -330,8 +330,7 @@ export function Room({ code }: { code: string }) {
           {!waiting && s.phase === 'discussion' && (
             <>
               <Recap s={s} name={name} />
-              <div className="row wrap">
-                <span className="muted grow">Talk it over{isHost ? ', then open the vote when the table is ready.' : '. The host opens the vote.'}</span>
+              <div className="row wrap" style={{ justifyContent: 'center' }}>
                 <Btn size="small" onClick={() => setChatOpen(true)}>{Icon.chat} Chat</Btn>
                 {isHost && <Btn color="pink" id="open-vote" onClick={() => net.send({ t: 'skip' })}>Vote now</Btn>}
               </div>
@@ -557,24 +556,18 @@ function LobbyPanel({ s, me, isHost, onMicCheck, onRules }: { s: PublicState; me
           <Btn size="small" id="mic-check" onClick={() => { click(); onMicCheck(); }}>Mic check</Btn>
           <Btn size="small" onClick={() => navigate(`/characters?back=${s.code}`)}>Customise</Btn>
           {isHost && <Btn size="small" color="yellow" id="add-bot" disabled={s.players.length >= MAX_ONLINE_PLAYERS} onClick={() => {
-            if (!s.players.some((p) => p.isBot)) toast('🤖 AI Bots think, bluff, chat & vote — they can even be the imposter!');
+            if (!s.players.some((p) => p.isBot)) toast('🤖 AI Bots added — they think, bluff, chat & vote!');
             net.send({ t: 'addBot' });
           }}>+ Add AI Bot</Btn>}
-        </div>
-      </div>
-      {s.players.some((p) => p.isBot) && (
-        <div className="col" style={{ gap: 6 }}>
-          <small className="muted">AI Bots think, bluff, chat &amp; vote — not fixed lines. They can even be the imposter.</small>
-          {isHost && (
-            <div className="row wrap" style={{ gap: 6 }}>
-              {s.players.filter((p) => p.isBot).map((b) => (
-                <button key={b.id} type="button" className="chip" title={`Remove ${b.name}`} onClick={() => { click(); net.send({ t: 'removeBot', id: b.id }); }}>🤖 {b.name} ×</button>
-              ))}
-            </div>
+          {isHost && s.players.some((p) => p.isBot) && (
+            <Btn size="small" onClick={() => {
+              const bots = s.players.filter((p) => p.isBot);
+              const last = bots[bots.length - 1];
+              if (last) net.send({ t: 'removeBot', id: last.id });
+            }}>− Bot ({s.players.filter((p) => p.isBot).length})</Btn>
           )}
         </div>
-      )}
-      <RulesSummary s={s} />
+      </div>
       <div className="row wrap">
         {isHost
           ? <Btn color="pink" size="big" block id="start" disabled={present.length < MIN_PLAYERS || unready.length > 0} onClick={() => net.send({ t: 'start' })}>Start game</Btn>
@@ -835,7 +828,6 @@ function VotePanel({ s }: { s: PublicState }) {
           </button>
         ))}
       </div>
-      <p className="muted">{voted ? 'Votes stay secret until everyone is done.' : 'One vote, no take-backs.'}</p>
     </>
   );
 }
