@@ -578,10 +578,14 @@ function LobbyPanel({ s, me, isHost, onMicCheck, onRules }: { s: PublicState; me
 }
 
 function Recap({ s, name }: { s: PublicState; name: (id: string) => string }) {
+  const [all, setAll] = useState(false);
   const ids = s.turnOrder.filter((id) => s.clues.some((c) => c.playerId === id));
+  const compact = window.innerWidth <= 760 && !all && ids.length > 3;
+  const shown = compact ? ids.slice(0, 3) : ids;
   return (
     <div className="order" aria-label="Words so far">
-      {ids.map((id) => <span key={id} className="chip wrapchip"><ColorDot hex={colorOf(s.players.find((p) => p.id === id)?.look.color ?? '').hex} />{name(id)}: <b style={{ fontFamily: 'var(--display)', fontWeight: 400 }}>{s.clues.filter((c) => c.playerId === id).map((c) => c.text).join(' · ')}</b></span>)}
+      {shown.map((id) => <span key={id} className="chip wrapchip"><ColorDot hex={colorOf(s.players.find((p) => p.id === id)?.look.color ?? '').hex} />{name(id)}: <b style={{ fontFamily: 'var(--display)', fontWeight: 400 }}>{s.clues.filter((c) => c.playerId === id).map((c) => c.text).join(' · ')}</b></span>)}
+      {compact && <button type="button" className="chip" onClick={() => setAll(true)}>+{ids.length - 3} more</button>}
     </div>
   );
 }

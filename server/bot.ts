@@ -68,8 +68,14 @@ const PROFANITY = new Set([
   'retard', 'retarded', 'fag', 'nigger', 'nigga', 'suck', 'hell', 'ass', 'boobs', 'porn',
 ]);
 
+function isGibberishClue(cl: string): boolean {
+  const low = cl.toLowerCase();
+  if (cl === '…' || low.length < 3) return true;
+  if (/(.)\1{2,}/.test(low)) return true; // repeated letters like vvvvvvvv
+  if (!/[aeiouy]/.test(low)) return true; // no vowels
+  return false;
+}
 export function hasProfanity(text: string): boolean {
-  const words = text.toLowerCase().replace(/[^a-z0-9\s]/g, ' ').split(/\s+/);
   return words.some((w) => PROFANITY.has(w) || [...PROFANITY].some((p) => p.length >= 4 && w.includes(p)));
 }
 
@@ -239,29 +245,33 @@ async function fetchAssociations(seed: string): Promise<string[]> {
   }
 }
 
-/** Calls whichever free LLM key is configured on the server (Gemini Flash-Lite or Groq Llama 3.1). */
+/** Calls whichever free LLM key is configured on the server (Gemini Flash-Lite / Flash or Groq Llama 3.1). */
 async function callFreeLLM(prompt: string): Promise<string | null> {
   const geminiKey = process.env.GEMINI_API_KEY?.trim();
   if (geminiKey) {
-    try {
-      const res = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-lite:generateContent?key=${encodeURIComponent(geminiKey)}`,
-        {
-          method: 'POST',
-          headers: { 'content-type': 'application/json' },
-          signal: AbortSignal.timeout(4000),
-          body: JSON.stringify({
-            contents: [{ parts: [{ text: prompt }] }],
-            generationConfig: { temperature: 0.85, maxOutputTokens: 75 },
-          }),
-        },
-      );
-      if (res.ok) {
-        const data = (await res.json()) as { candidates?: { content?: { parts?: { text?: string }[] } }[] };
-        const text = data.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
-        if (text) return text;
-      }
-    } catch { /* fall through */ }
+    for (const model of ['gemini-2.5-flash-lite', 'gemini-2.0-flash']) {
+      try {
+        const res = await fetch(
+          `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(geminiKey)}`,
+          {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            signal: AbortSignal.timeout(4000),
+            body: JSON.stringify({
+              contents: [{ parts: [{ text: prompt }] }],
+              generationConfig: { temperature: 0.85, maxOutputTokens: 75 },
+            }),
+          },
+        );
+        if (res.ok) {
+          const data = (await res.json()) as { candidates?: { content?: { parts?: { text?: string }[] } }[] };
+          const text = data.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
+          if (text) return text;
+        } else {
+          console.warn(`[bot] Gemini ${model} HTTP ${res.status}`);
+        }
+      } catch { /* try next */ }
+    }
   }
 
   const groqKey = process.env.GROQ_API_KEY?.trim();
@@ -446,28 +456,51 @@ Write 1 fresh, specific, casual chat message (max 11 words) reacting to the actu
       const hi = pickFresh([`hey ${sender}! ready to catch the bluffer?`, `yo ${sender}, who looks sus to you?`]);
       return hi ? { text: hi, emote: 'wave' } : null;
     }
-    return null;
+    const weirdest = ctx.clues.find((c) => c.name !== ctx.botName && isGibberishClue(c.text));
+    if (/(who|imposter|imp|sus|bluff|think|guess)/i.test(msg)) {
+      const target = weirdest ?? ctx.clues.find((c) => c.name !== ctx.botName && c.name !== sender);
+      const ans = target ? pickFresh([
+        `honestly ${sender}, "${target.text}" from ${target.name} looks super sus`,
+        `ngl ${sender}, i'm leaning towards ${target.name} right now`,
+      ]) : null;
+      return ans ? { text: ans, emote: 'hmm' } : null;
+    }
+    const senderClue = ctx.clues.find((c) => c.name === sender);
+    const general = pickFresh([
+      senderClue && isGibberishClue(senderClue.text)
+        ? `bro ${sender} what even was "${senderClue.text}" 💀`
+        : `wait ${sender}, explain your clue first then`,
+      `idk ${sender}, someone here is definitely bluffing`,
+      `haha ${sender} sounds like something an imposter would say`,
+    ]);
+    return general ? { text: general, emote: 'hmm' } : null;
   }
 
   const others = ctx.clues.filter((c) => c.name !== ctx.botName);
-  const pick = others[Math.floor(Math.random() * others.length)];
+  const gibberish = others.find((c) => isGibberishClue(c.text));
+  const bluffs = new Set(CATEGORY_BLUFFS[ctx.category] ?? []);
+  const vague = others.find((c) => bluffs.has(c.text.toLowerCase()));
+  const pick = gibberish ?? vague ?? others[Math.floor(Math.random() * others.length)];
   if (!pick) return null;
 
-  const bluffs = new Set(CATEGORY_BLUFFS[ctx.category] ?? []);
-  const looksOff = pick.text.length < 3 || bluffs.has(pick.text.toLowerCase()) || pick.text === '…';
-  const pool = looksOff
+  const looksOff = isGibberishClue(pick.text) || bluffs.has(pick.text.toLowerCase());
+  const pool = isGibberishClue(pick.text)
     ? [
-        `${pick.name} can you explain "${pick.text}"?`,
-        `idk "${pick.text}" from ${pick.name} feels stretched`,
-        `${pick.name} why "${pick.text}" though?`,
-        `not convinced by "${pick.text}" from ${pick.name}`,
+        `uhh ${pick.name} what is "${pick.text}" lol`,
+        `${pick.name} really typed "${pick.text}" and thought we wouldn't notice`,
+        `bro ${pick.name} "${pick.text}" is a straight giveaway 💀`,
       ]
-    : [
-        `everyone's clues are close this round, hard read`,
-        `${pick.name} played "${pick.text}" safe, watching closely`,
-        `honestly two people look equally sus right now`,
-        `careful, don't vote too fast this round`,
-      ];
+    : looksOff
+      ? [
+          `${pick.name} can you explain "${pick.text}"?`,
+          `idk "${pick.text}" from ${pick.name} feels stretched`,
+          `${pick.name} why "${pick.text}" though?`,
+        ]
+      : [
+          `everyone's clues are close this round, hard read`,
+          `${pick.name} played "${pick.text}" safe, watching closely`,
+          `honestly two people look equally sus right now`,
+        ];
   const line = pickFresh(pool);
   return line ? { text: line, emote: looksOff ? 'hmm' : undefined } : null;
 }
@@ -562,7 +595,7 @@ Reply with JSON only: {"id":"<candidate_id>","reason":"<unique short 4-7 word re
     let clueReason = `${c.name} seemed unsure`;
     for (const cl of c.clues) {
       const low = cl.toLowerCase();
-      if (cl === '…' || low.length < 3) { clueScore += 3.5; clueReason = `'${cl}' made no sense`; }
+      if (isGibberishClue(cl)) { clueScore += 4.5; clueReason = `'${cl}' made no sense`; }
       else if (bluffs.has(low)) { clueScore += 2.0; clueReason = `'${cl}' was too vague`; }
       else if (wordAssoc.has(low) || hintWords.has(low)) { clueScore -= 1.8; }
       else if (wordAssoc.size > 0) { clueScore += 1.5; clueReason = `'${cl}' didn't fit`; }
