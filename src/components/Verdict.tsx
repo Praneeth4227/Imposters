@@ -9,7 +9,7 @@ import { settingsStore } from '../lib/store';
 export const cue = { point: 1.7, count: 2.65, pause: 6.45, reveal: 8.05, wind: 10, jump: 10.72, land: 13.04, end: 14.5 };
 export type Shot = { start: number; subject: string; caught: boolean; lit?: string };
 export function useVerdict(state: PublicState | null) {
-  const round = state?.phase === 'results' && !state.matchOver && state.result?.imposterIds.length === 1 ? state.round : 0;
+  const round = state?.phase === 'results' && !state.matchOver && (state.result?.imposterIds.length ?? 0) >= 1 ? state.round : 0;
   const [finished, finish] = useState(0);
   const [beat, setBeat] = useState(0);
   const [start, setStart] = useState(0);
@@ -17,8 +17,8 @@ export function useVerdict(state: PublicState | null) {
   const votes = Object.entries(state?.result?.votes ?? {});
   const n = votes.length;
   const caught = !!state?.result?.caught;
-  // Give each counted vote enough time (~0.7s) so players can clearly see the red/blue podium lights one by one
-  const countSpan = Math.max(3.8, n * 0.72);
+  // Normal realistic pace (~0.95s per vote) so players can clearly watch each red/blue light and hear the ballot sound
+  const countSpan = Math.max(4.5, n * 0.95);
   const pauseAt = cue.count + countSpan;
   const shift = pauseAt - cue.pause;
   useEffect(() => {
@@ -55,7 +55,7 @@ export function Verdict({s, v}: {s:PublicState;v:VerdictState}) {
   const name = (id:string) => player(id)?.name ?? 'Player';
   const hue = (id:string) => colorOf(player(id)?.look.color ?? 'sky').hex;
   const result = s.result!;
-  const imp = name(result.imposterId);
+  const imp = result.imposterIds.map(name).join(' & ');
   const count = v.count > 0 && !v.pause && !v.revealed;
   const title = v.landed ? 'Ouch!' : v.flying ? 'BOING!' : v.wind ? 'Uh-oh…' : v.revealed ? imp+'!' : v.pause ? 'The imposter is…' : count ? 'Counting votes' : v.pointed ? 'Point!' : 'Votes locked';
   const sub = v.landed ? 'Back on Earth' : v.flying ? '' : v.wind ? 'Ready for takeoff?' : v.revealed ? result.caught ? 'Imposter caught' : 'Imposter escaped' : v.pause ? 'Moment of truth' : count ? 'Vote '+v.count+' of '+v.votes.length : 'Game '+s.game;

@@ -142,7 +142,7 @@ export function Room({ code }: { code: string }) {
       const top = (header.getBoundingClientRect().bottom + 10) / height;
       // Allow for the two-line clue bubbles on portrait screens.
       const phase = hud.getAttribute('data-phase');
-      const reserve = window.innerWidth <= 760 && phase === 'clues' ? 74 : phase === 'voting' ? 66 : 46;
+      const reserve = phase === 'clues' ? (window.innerWidth <= 760 ? 78 : 74) : phase === 'voting' ? 76 : 46;
       const bottom = (dock.getBoundingClientRect().top - reserve) / height;
       setStageBox(prev => prev?.top === top && prev.bottom === bottom ? prev : { top, bottom });
     };
@@ -553,7 +553,7 @@ function LobbyPanel({ s, me, isHost, onMicCheck, onRules }: { s: PublicState; me
           <p className="muted" data-testid="lobby-status"><span className="lobby-full-status">{why}</span><span className="lobby-ready-count">{present.length < MIN_PLAYERS ? why : `${present.length - unready.length}/${present.length} ready`}</span></p>
         </div>
         <div className="row wrap lobby-btns">
-          <Btn size="small" id="rules" onClick={() => { click(); onRules(); }}>{isHost ? 'Rules' : 'How to play'}</Btn>
+          <Btn size="small" id="rules" onClick={() => { click(); onRules(); }}>{isHost ? 'Game settings' : 'Rules'}</Btn>
           <Btn size="small" id="mic-check" onClick={() => { click(); onMicCheck(); }}>Mic check</Btn>
           <Btn size="small" onClick={() => navigate(`/characters?back=${s.code}`)}>Customise</Btn>
           {isHost && <Btn size="small" color="yellow" id="add-bot" disabled={s.players.length >= MAX_ONLINE_PLAYERS} onClick={() => {
@@ -825,7 +825,7 @@ function VotePanel({ s }: { s: PublicState }) {
   if (s.you.role === 'spectator') return <p className="muted">The table is voting. You'll play from the next game.</p>;
   return (
     <>
-      <h3>{voted ? 'Vote locked in' : 'Who is the imposter? Tap their Guy'}</h3>
+      <h3 className="vote-prompt">{voted ? 'Vote locked in' : 'Tap a Guy above to vote'}</h3>
       <div className="vote-grid">
         {s.players.filter((p) => p.active && p.id !== s.you.id).map((p) => (
           <button key={p.id} className={`vote-btn${voted === p.id ? ' on' : ''}`} disabled={!!voted} data-vote={p.name}
@@ -835,7 +835,7 @@ function VotePanel({ s }: { s: PublicState }) {
           </button>
         ))}
       </div>
-      <p className="muted">{voted ? 'Votes stay secret until everyone is done.' : 'Tap a Guy (or a name here) to vote. One vote, no take-backs.'}</p>
+      <p className="muted">{voted ? 'Votes stay secret until everyone is done.' : 'One vote, no take-backs.'}</p>
     </>
   );
 }

@@ -282,6 +282,8 @@ input[type=range] { accent-color: var(--pink); width: 150px; pointer-events: aut
 .order .chip.done { opacity: .55; }
 .clue-form { display: flex; gap: 10px; }
 .vote-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 10px; }
+body:has(canvas#stage) [data-phase="voting"] .vote-grid { display: none; }
+body:has(canvas#stage) [data-phase="voting"] .main { width: max-content; max-width: 92vw; padding: 10px 18px; }
 .vote-btn { display: flex; align-items: center; gap: 8px; border: 3px solid var(--ink); background: #fff; border-radius: 16px; padding: 10px 12px; font-weight: 900; text-align: left; pointer-events: auto; box-shadow: 0 4px 0 var(--ink); transition: transform .08s, box-shadow .08s; min-height: 52px; }
 .vote-btn:active:not(:disabled) { transform: translateY(4px); box-shadow: none; }
 .vote-btn.on { background: var(--pink); color: #fff; }

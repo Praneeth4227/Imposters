@@ -96,6 +96,7 @@ export class Room {
   private usedBotLines = new Set<string>();
   private usedVoteReasons = new Set<string>();
   private chatFlippedBots = 0;
+  private manualImposters = false;
   private voteReasons = new Map<string, string>();
   private used = new Set<string>();
   private usedCustom = new Set<string>();
@@ -163,6 +164,7 @@ export class Room {
     };
     this.members.push(m);
     if (!this.hostId || !this.get(this.hostId)) this.hostId = m.id;
+    this.syncDefaultImposters();
     this.broadcast();
     return m;
   }
@@ -206,6 +208,7 @@ export class Room {
     this.members.splice(idx, 1);
     if (!this.members.length || !this.members.some((p) => !p.isBot)) return this.close();
     this.reassignHost();
+    this.syncDefaultImposters();
     const inRound = this.phase !== 'lobby' && this.phase !== 'results';
     if (inRound && m.active) {
       this.votes.delete(m.id);
@@ -240,6 +243,19 @@ export class Room {
     this.clearBotTimers();
     for (const m of this.members) if (m.dropTimer) clearTimeout(m.dropTimer);
     this.hooks.onEmpty(this);
+  }
+
+  private recommendedImposters(n: number): number {
+    return n >= 11 ? 3 : n >= 6 ? 2 : 1;
+  }
+
+  private syncDefaultImposters() {
+    if (this.phase !== 'lobby' || this.manualImposters) return;
+    const rec = this.recommendedImposters(this.members.length);
+    if (rec !== this.settings.imposters) {
+      this.settings = { ...this.settings, imposters: rec };
+      this.notice = `${this.members.length} players — imposters auto-set to ${rec} (tap Game settings to change).`;
+    }
   }
 
   private clearBotTimers() {
@@ -308,6 +324,7 @@ export class Room {
           dropTimer: null,
         };
         this.members.push(bot);
+        this.syncDefaultImposters();
         break;
       }
       case 'removeBot': {
@@ -453,6 +470,7 @@ export class Room {
 
   /** Clamps and stores rule changes (host between games, or the creator when the room is made). */
   handleSettings(raw: (Partial<RoomSettings> & { customWords?: string[] }) | undefined) {
+    if (raw && 'imposters' in raw && raw.imposters !== undefined) this.manualImposters = true;
     if (Array.isArray(raw?.customWords)) {
       const seen = new Set<string>();
       const cleaned: string[] = [];
@@ -651,7 +669,9 @@ export class Room {
         }).then((clue) => {
           current.botState = undefined;
           if (this.closed || this.botGen !== gen || this.phase !== 'clues' || this.clueRound !== roundSnap || this.turnIndex !== idxSnap) return;
-          const safeClue = clueGivesAwayWord(clue, this.word) || areSemanticallyDuplicate(clue, this.word) ? 'evening' : clue;
+          const usedSet = new Set(this.clues.map((c) => c.text.toLowerCase()));
+          const backupPool = ['morning', 'weekend', 'family', 'quiet', 'shadow', 'window', 'summer', 'garden'].filter((w) => !usedSet.has(w) && !areSemanticallyDuplicate(w, this.word));
+          const safeClue = clueGivesAwayWord(clue, this.word) || areSemanticallyDuplicate(clue, this.word) ? (backupPool[0] ?? 'horizon') : clue;
           this.submitClue(current.id, safeClue, false);
         });
       });
