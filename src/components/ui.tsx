@@ -60,12 +60,32 @@ const LINKS: [string, string][] = [['/', 'Home'], ['/play', 'Play'], ['/characte
 
 export function SoundButton() {
   const s = useStore(settingsStore);
+  const [open, setOpen] = useState(false);
+  const wrap = useRef<HTMLDivElement>(null);
   const on = s.sfx || s.music;
+
+  useEffect(() => {
+    if (!open) return;
+    const close = (e: PointerEvent) => { if (wrap.current && !wrap.current.contains(e.target as Node)) setOpen(false); };
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpen(false); };
+    window.addEventListener('pointerdown', close);
+    window.addEventListener('keydown', onKey);
+    return () => { window.removeEventListener('pointerdown', close); window.removeEventListener('keydown', onKey); };
+  }, [open]);
+
   return (
-    <button className={`icon-btn${on ? '' : ' off'}`} aria-label={on ? 'Mute sound' : 'Unmute sound'} title={on ? 'Mute' : 'Unmute'}
-      onClick={() => { sound.unlock(); settingsStore.set({ ...s, sfx: !on, music: !on }); }}>
-      {on ? Icon.sound : Icon.mute}
-    </button>
+    <div className="sound-wrap" ref={wrap}>
+      <button className={`icon-btn${on ? '' : ' off'}`} aria-label="Sound options" aria-expanded={open} title="Sound"
+        onClick={() => { sound.unlock(); click(); setOpen((v) => !v); }}>
+        {on ? Icon.sound : Icon.mute}
+      </button>
+      {open && (
+        <div className="sound-pop panel" role="dialog" aria-label="Sound settings">
+          <div className="switch"><span>Effects</span><Toggle on={s.sfx} onChange={(v) => settingsStore.set({ ...s, sfx: v })} label="Sound effects" /></div>
+          <div className="switch"><span>Music</span><Toggle on={s.music} onChange={(v) => settingsStore.set({ ...s, music: v })} label="Music" /></div>
+        </div>
+      )}
+    </div>
   );
 }
 
