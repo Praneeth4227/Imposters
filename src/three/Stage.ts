@@ -91,6 +91,7 @@ export class Stage {
   private soloVel = 0;
   private drag: { x: number; y: number; t: number; moved: boolean } | null = null;
   private podiumPool: THREE.Group[] = [];
+  private beamAlphaTex: THREE.CanvasTexture | null = null;
   private sun: THREE.DirectionalLight;
   private show: Show;
   private raf = 0;
@@ -443,6 +444,21 @@ export class Stage {
     a.label.remove();
   }
 
+  private beamTex(): THREE.CanvasTexture {
+    if (this.beamAlphaTex) return this.beamAlphaTex;
+    const c = document.createElement('canvas');
+    c.width = 4; c.height = 128;
+    const g = c.getContext('2d')!;
+    const grad = g.createLinearGradient(0, 128, 0, 0);
+    grad.addColorStop(0, 'rgba(255,255,255,0.95)');
+    grad.addColorStop(0.35, 'rgba(255,255,255,0.48)');
+    grad.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = grad;
+    g.fillRect(0, 0, 4, 128);
+    this.beamAlphaTex = new THREE.CanvasTexture(c);
+    return this.beamAlphaTex;
+  }
+
   private makePodium() {
     const g = new THREE.Group();
     const base = new THREE.Mesh(new THREE.CylinderGeometry(0.66, 0.74, 0.22, 36), toy('#ffffff'));
@@ -455,7 +471,13 @@ export class Stage {
     const riser = new THREE.Mesh(new THREE.CylinderGeometry(0.6, 0.6, 1, 28), toy('#b79bff'));
     riser.castShadow = true;
     riser.receiveShadow = true;
-    g.add(base, ring, riser);
+    const beam = new THREE.Mesh(
+      new THREE.CylinderGeometry(1.06, 0.7, 3.1, 36, 1, true),
+      new THREE.MeshBasicMaterial({ map: this.beamTex(), color: '#ffffff', transparent: true, opacity: 0.55, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }),
+    );
+    beam.position.y = 1.52;
+    beam.visible = false;
+    g.add(base, ring, riser, beam);
     this.scene.add(g);
     return g;
   }
@@ -628,12 +650,20 @@ export class Stage {
       a.label.style.visibility=hidden?'hidden':'visible';
       if (a.podium) {
         const ring = a.podium.children[1] as THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>;
+        const beam = a.podium.children[3] as THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial> | undefined;
         const col = a.spec.glowColor ?? (a.spec.glow ? '#ffcf28' : '#7a5cff');
         ring.material.color.set(a.spec.glowColor ?? '#ffffff');
         ring.material.emissive.set(col);
         ring.material.emissiveIntensity = a.spec.glowColor
-          ? 2.8 + Math.sin(t * 7) * 0.8
+          ? 3.4 + Math.sin(t * 7) * 0.8
           : a.spec.glow ? 1.6 + Math.sin(t * 6) * 0.8 : 0.35;
+        if (beam) {
+          beam.visible = !!a.spec.glowColor;
+          if (a.spec.glowColor) {
+            beam.material.color.set(a.spec.glowColor);
+            beam.material.opacity = 0.52 + Math.sin(t * 7) * 0.12;
+          }
+        }
         if (mode === 'solo') a.podium.rotation.y = a.yaw;
       }
       // name tag
