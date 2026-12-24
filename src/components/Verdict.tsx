@@ -17,13 +17,17 @@ export function useVerdict(state: PublicState | null) {
   const votes = Object.entries(state?.result?.votes ?? {});
   const n = votes.length;
   const caught = !!state?.result?.caught;
+  // Give each counted vote enough time (~0.7s) so players can clearly see the red/blue podium lights one by one
+  const countSpan = Math.max(3.8, n * 0.72);
+  const pauseAt = cue.count + countSpan;
+  const shift = pauseAt - cue.pause;
   useEffect(() => {
     if (!enabled) { setStart(0); setBeat(0); return; }
     const now = Date.now();
     setStart(now);
     sound.suspense(true);
-    const events = [cue.point, ...votes.map((_,i) => cue.count + i * (cue.pause - cue.count) / n),
-      cue.pause, cue.reveal, ...(caught ? [cue.wind, cue.jump, cue.land, cue.end] : [cue.wind+.35])];
+    const events = [cue.point, ...votes.map((_,i) => cue.count + i * countSpan / Math.max(1, n)),
+      pauseAt, cue.reveal + shift, ...(caught ? [cue.wind + shift, cue.jump + shift, cue.land + shift, cue.end + shift] : [cue.wind + shift + .35])];
     let next = 0;
     const timer = setInterval(() => {
       const age = (Date.now()-now)/1000;
@@ -32,11 +36,11 @@ export function useVerdict(state: PublicState | null) {
         setBeat(next);
         if (next === events.length) { finish(round); break; }
         if (t === cue.point) sound.play('snap');
-        else if (t < cue.pause) sound.play('ballot');
-        else if (t === cue.reveal) { sound.play('sting'); if (!caught) getStage()?.confetti(state?.result?.imposterId); }
-        else if (caught && t === cue.wind) sound.play('crank');
-        else if (caught && t === cue.jump) sound.play('boing');
-        else if (caught && t === cue.land) sound.play('bonk');
+        else if (t < pauseAt) sound.play('ballot');
+        else if (t === cue.reveal + shift) { sound.play('sting'); if (!caught) getStage()?.confetti(state?.result?.imposterId); }
+        else if (caught && t === cue.wind + shift) sound.play('crank');
+        else if (caught && t === cue.jump + shift) sound.play('boing');
+        else if (caught && t === cue.land + shift) sound.play('bonk');
       }
     }, 40);
     return () => { clearInterval(timer); sound.suspense(false); };

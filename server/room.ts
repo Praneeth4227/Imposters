@@ -630,13 +630,14 @@ export class Room {
       const cluesSoFar = this.clues.map((c) => ({ name: this.get(c.playerId)?.name ?? 'Someone', text: c.text }));
       const role: 'crew' | 'imposter' = this.imposters.has(current.id) ? 'imposter' : 'crew';
       current.botState = 'thinking';
-      // Human pacing: 4-9s normal thinking delay (occasionally ~2s quick or ~12s deep think)
+      // Human pacing: 5.5-11s thinking delay (occasionally ~3.5s quick or ~13s deep think)
       const r = Math.random();
-      const delay = r < 0.12
-        ? 2000 + Math.random() * 600
+      const rawDelay = r < 0.12
+        ? 3500 + Math.random() * 800
         : r > 0.88
-          ? 10500 + Math.random() * 1800
-          : 4000 + Math.random() * 5000;
+          ? 11500 + Math.random() * 2000
+          : 5500 + Math.random() * 5500;
+      const delay = Math.min(Math.max(2000, (secs - 3) * 1000), rawDelay);
       this.scheduleBot(delay, () => {
         void generateBotClue({
           botName: current.name,
@@ -743,9 +744,9 @@ export class Room {
     bots.forEach((bot, idx) => {
       bot.botState = 'thinking';
       const role: 'crew' | 'imposter' = this.imposters.has(bot.id) ? 'imposter' : 'crew';
-      // Spread bot votes across 8-25s, one envelope at a time, so humans aren't outpaced
-      const rawDelay = 8000 + idx * 2400 + Math.random() * 5500;
-      const voteDelay = Math.min(maxVoteMs, Math.min(25000, rawDelay));
+      // Spread bot votes across 10-28s, one envelope at a time, so humans aren't outpaced
+      const rawDelay = 10000 + idx * 2600 + Math.random() * 5000;
+      const voteDelay = Math.min(maxVoteMs, Math.min(28000, rawDelay));
       this.scheduleBot(voteDelay, () => {
         if (this.closed || this.botGen !== gen || this.phase !== 'voting' || this.votes.has(bot.id)) return;
         const candidates = active
