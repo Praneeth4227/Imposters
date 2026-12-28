@@ -51,6 +51,7 @@ export function Offline() {
   const [pick, setPick] = useState<string | null>(null);
   const [pointing, setPointing] = useState(false);
   const [confirmQuit, setConfirmQuit] = useState(false);
+  const [setupErr, setSetupErr] = useState('');
   const roundNo = useRef(0);
 
   const byId = (id: string) => players.find((p) => p.id === id)!;
@@ -59,8 +60,9 @@ export function Offline() {
   // ------------------------------------------------------------ flow
   const startRound = () => {
     const names = players.map((p) => cleanText(p.name, 14));
-    if (names.some((n) => !n)) return toast('Every player needs a name.', 'error');
-    if (new Set(names.map((n) => n.toLowerCase())).size !== names.length) return toast('Two players have the same name.', 'error');
+    if (names.some((n) => !n)) { setSetupErr('Every player needs a name.'); return toast('Every player needs a name.', 'error'); }
+    if (new Set(names.map((n) => n.toLowerCase())).size !== names.length) { setSetupErr('Names must be unique — two players have the same name.'); return toast('Names must be unique.', 'error'); }
+    setSetupErr('');
     try { localStorage.setItem('ig.offline.names', JSON.stringify(names)); } catch { /* ignore */ }
     const fixed = players.map((p, i) => ({ ...p, name: names[i] }));
     setPlayers(fixed);
@@ -189,7 +191,7 @@ export function Offline() {
 
   // ------------------------------------------------------------ setup
   if (step.k === 'setup') {
-    const setName = (id: string, name: string) => setPlayers((l) => l.map((p) => (p.id === id ? { ...p, name: name.slice(0, 14) } : p)));
+    const setName = (id: string, name: string) => { setSetupErr(''); setPlayers((l) => l.map((p) => (p.id === id ? { ...p, name: name.slice(0, 14) } : p))); };
     return (
       <div className="hud">
         <div className="hud-top"><span className="grow" /><div className="hud-actions"><SoundButton /><button className="icon-btn" aria-label="Back" onClick={() => { click(); exit(); }}>{Icon.close}</button></div></div>
@@ -221,6 +223,7 @@ export function Offline() {
             <label className="field">Custom words (optional)
               <input className="text" value={customText} placeholder="e.g. Tacos, Batman, Karaoke" onChange={(e) => setCustomText(e.target.value)} />
             </label>
+            {setupErr && <p role="alert" style={{ color: 'var(--red)', fontSize: 13 }}>{setupErr}</p>}
             <Btn color="yellow" size="big" block id="offline-start" onClick={startRound}>Deal the roles</Btn>
           </div>
         </div>
@@ -319,9 +322,9 @@ export function Offline() {
           {players.map((p) => <div key={p.id} className={r.votes[p.id] === r.imposterId ? 'hit' : ''}><b>{p.name}</b> → {r.votes[p.id] ? byId(r.votes[p.id]).name : <i>no vote</i>} {r.deltas[p.id] > 0 && <span className="delta">+{r.deltas[p.id]}</span>}</div>)}
         </div>
         <div className="list">
-          {board.slice(0, 3).map((p, i) => (
+          {board.map((p) => (
             <div className="li" key={p.id} style={{ padding: '5px 12px' }}>
-              <span className={`rank r${i + 1}`} style={{ width: 28, height: 28, fontSize: 14 }}>{i + 1}</span><ColorDot hex={colorOf(p.look.color).hex} />
+              <span className={`rank r${board.findIndex((other) => other.score === p.score) + 1}`} style={{ width: 28, height: 28, fontSize: 14 }}>{board.findIndex((other) => other.score === p.score) + 1}</span><ColorDot hex={colorOf(p.look.color).hex} />
               <span className="grow">{p.name}</span>{r.deltas[p.id] > 0 && <span className="delta">+{r.deltas[p.id]}</span>}<span className="pts" data-score={p.name}>{p.score}</span>
             </div>
           ))}

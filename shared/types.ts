@@ -107,7 +107,7 @@ export interface PublicState {
 }
 
 export type ClientMsg =
-  | { t: 'hello'; action: 'create' | 'join' | 'queue'; listed?: boolean; autoJoin?: boolean; code?: string; token: string; profile: string; name: string; look: Look; settings?: Partial<RoomSettings> }
+  | { t: 'hello'; action: 'create' | 'join' | 'queue'; listed?: boolean; autoJoin?: boolean; bots?: number; code?: string; token: string; profile: string; name: string; look: Look; settings?: Partial<RoomSettings> }
   | { t: 'ready'; v: boolean }
   | { t: 'addBot' }
   | { t: 'removeBot'; id: string }

@@ -69,7 +69,15 @@ export function OnlineSetup() {
   const [failed, setFailed] = useState(false);
   const [refresh, setRefresh] = useState(0);
   const camOn = face.state === 'on';
-  useEffect(() => { void wakeServer(); return clearNetErr; }, []);
+  useEffect(() => {
+    void wakeServer();
+    if (query.get('solo') === '1' && profileStore.get().name.trim()) {
+      setBusy(true);
+      net.connect('create', undefined, { listed: false, bots: 3 });
+    }
+    return clearNetErr;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   useEffect(() => {
     if (tab !== 'public' || busy) return;
     const controller = new AbortController();
@@ -170,9 +178,17 @@ export function OnlineSetup() {
           </div>
           <Btn color="mint" block id="public-create" disabled={busy || !nameOk} onClick={() => enter('create', true)}>＋ Create public room</Btn>
         </>}
-        {tab === 'create' && <div className="online-actions">
-          <Btn id="vis-private" disabled={busy || !nameOk} onClick={() => enter('create')}>Private</Btn>
-          {playNow && <Btn color="blue" id="vis-public" disabled={busy || !nameOk} onClick={() => enter('create', true)}>Public</Btn>}
+        {tab === 'create' && <div className="col" style={{ gap: 10 }}>
+          <div className="col" style={{ gap: 4 }}>
+            <Btn id="vis-private" block disabled={busy || !nameOk} onClick={() => enter('create')}>🔒 Private room</Btn>
+            <small className="muted" style={{ textAlign: 'center' }}>Invite-only — share your 5-letter code with friends.</small>
+          </div>
+          {playNow && (
+            <div className="col" style={{ gap: 4 }}>
+              <Btn color="blue" id="vis-public" block disabled={busy || !nameOk} onClick={() => enter('create', true)}>🌐 Public room</Btn>
+              <small className="muted" style={{ textAlign: 'center' }}>Listed in Play Now so anyone can join.</small>
+            </div>
+          )}
         </div>}
         {tab === 'join' && <>
           <label className="field">Room code<input id="code" className="text code" value={code} maxLength={5} placeholder="ABCDE" onChange={e => setCode(e.target.value.toUpperCase().replace(/[^A-Z]/g, ''))} /></label>

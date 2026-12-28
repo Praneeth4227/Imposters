@@ -154,6 +154,7 @@ const DOMAIN_BLOCKLIST: Record<string, Set<string>> = {
   Music: new Set(['sound', 'hear', 'note', 'notes', 'instrument', 'music', 'audio']),
   Tech: new Set(['screen', 'device', 'button', 'electronic', 'digital', 'wire', 'cable', 'tech']),
   Sports: new Set(['ball', 'game', 'play', 'playing', 'score', 'point', 'win', 'match', 'sport']),
+  Jobs: new Set(['pool', 'rescue', 'swim', 'hospital', 'kitchen', 'classroom', 'job', 'work', 'career']),
   Weather: new Set(['sky', 'air', 'weather', 'climate', 'temperature', 'forecast']),
   Space: new Set(['planet', 'star', 'galaxy', 'universe', 'cosmos', 'space', 'orbit']),
   Body: new Set(['body', 'organ', 'skin', 'bone', 'muscle', 'blood']),
@@ -438,8 +439,8 @@ Write 1 fresh, specific, casual chat message (max 11 words) reacting to the actu
     if (mentionedMe || /explain/.test(msg)) {
       const def = pickFresh(
         hinglish
-          ? [`arre ${sender} "${myClue}" bilkul fit hai, dhyaan se soch`, `bhai ${sender} main crew hoon pakka, "${myClue}" makes sense`]
-          : [`${sender} think about "${myClue}" for a sec, it connects`, `not me ${sender}! "${myClue}" fits if you think indirectly`, `${sender} "${myClue}" is a classic indirect clue, trust`],
+          ? [`arre ${sender} mera "${myClue}" bilkul fit hai, dhyaan se soch`, `bhai ${sender} main crew hoon pakka, "${myClue}" connects`]
+          : [`${sender} think about "${myClue}" for a sec, it connects`, `not me ${sender}! "${myClue}" fits if you think indirectly`, `${sender}, my clue "${myClue}" connects indirectly — trust`],
       );
       return def ? { text: def, emote: 'innocent' } : null;
     }
@@ -512,7 +513,7 @@ export function scoreChatPersuasion(
 ): Map<string, { score: number; reason?: string }> {
   const map = new Map<string, { score: number; reason?: string }>();
   for (const c of candidates) map.set(c.id, { score: 0 });
-  const accuseRe = /\b(sus|imposter|imp|vote|bluff|lying|fake|jhoot|pakka|explain|why|irrelevant|off|weird)\b/i;
+  const accuseRe = /\b(sus|imposter|imp|vote|bluff|lying|fake|jhoot|pakka|irrelevant|off|weird)\b/i;
   const defendRe = /\b(innocent|crew|makes sense|solid|trust|not)\b/i;
 
   for (const line of recentChat) {
@@ -591,7 +592,7 @@ Reply with JSON only: {"id":"<candidate_id>","reason":"<unique short 4-7 word re
   const chatSignals = scoreChatPersuasion(ctx.candidates, ctx.recentChat);
 
   const scored = ctx.candidates.map((c) => {
-    let clueScore = Math.random() * 0.9;
+    let clueScore = Math.random() * 1.8;
     let clueReason = `${c.name} seemed unsure`;
     for (const cl of c.clues) {
       const low = cl.toLowerCase();
@@ -624,8 +625,8 @@ Reply with JSON only: {"id":"<candidate_id>","reason":"<unique short 4-7 word re
     return { targetId: byTotal[0].id, reason, flippedByChat: true };
   }
 
-  // Human error rate when evidence is close/weak
-  if (byClue.length >= 2 && clueGap < 1.2 && Math.random() < 0.3) {
+  // Human error rate & per-bot variance when evidence is close/weak
+  if (byClue.length >= 2 && clueGap < 1.6 && Math.random() < 0.32) {
     const reason = pickUniqueReason([byClue[1].clueReason, `toss-up between clues`], ctx.usedReasons);
     return { targetId: byClue[1].id, reason };
   }

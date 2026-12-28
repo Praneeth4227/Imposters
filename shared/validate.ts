@@ -91,6 +91,7 @@ export function parseClientMsg(raw: unknown): ClientMsg | null {
         && look(m.look)
         && (m.settings === undefined || settings(m.settings))
         && (m.listed === undefined || bool(m.listed))
+        && (m.bots === undefined || int(m.bots, 0, 10))
         ? (m as ClientMsg) : null;
     case 'ready':
       return bool(m.v) ? (m as ClientMsg) : null;

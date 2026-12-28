@@ -764,9 +764,9 @@ export class Room {
     bots.forEach((bot, idx) => {
       bot.botState = 'thinking';
       const role: 'crew' | 'imposter' = this.imposters.has(bot.id) ? 'imposter' : 'crew';
-      // Spread bot votes across 10-28s, one envelope at a time, so humans aren't outpaced
-      const rawDelay = 10000 + idx * 2600 + Math.random() * 5000;
-      const voteDelay = Math.min(maxVoteMs, Math.min(28000, rawDelay));
+      // Spread bot votes across 8-25s, one envelope at a time, so humans aren't outpaced
+      const rawDelay = 8000 + idx * 3200 + Math.random() * 4500;
+      const voteDelay = Math.min(maxVoteMs, Math.min(25000, rawDelay));
       this.scheduleBot(voteDelay, () => {
         if (this.closed || this.botGen !== gen || this.phase !== 'voting' || this.votes.has(bot.id)) return;
         const candidates = active

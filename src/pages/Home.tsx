@@ -79,7 +79,7 @@ export function Home() {
             <Btn color="yellow" size="big" id="play-offline" onClick={() => navigate('/play/offline')}>{Icon.phone} Play Offline</Btn>
           </div>
           <div style={{ textAlign: 'center' }}>
-            <Btn size="small" onClick={() => navigate('/play/online')}>🤖 Play solo with AI Bots</Btn>
+            <Btn size="small" onClick={() => navigate('/play/online?solo=1')}>🤖 Play solo with AI Bots</Btn>
           </div>
         </div>
       </div>

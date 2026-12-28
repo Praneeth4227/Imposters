@@ -93,13 +93,13 @@ class Net {
   private listeners = new Set<Listener>();
   private retry = 0;
   private retryTimer = 0;
-  private wanted: { action: 'create' | 'join' | 'queue'; code?: string; listed?: boolean; autoJoin?: boolean } | null = null;
+  private wanted: { action: 'create' | 'join' | 'queue'; code?: string; listed?: boolean; autoJoin?: boolean; bots?: number } | null = null;
   private viaQueue = false;
   ice: RTCIceServerLike[] = [];
 
   on(f: Listener) { this.listeners.add(f); return () => this.listeners.delete(f); }
 
-  connect(action: 'create' | 'join' | 'queue', code?: string, options: { listed?: boolean; autoJoin?: boolean } = {}) {
+  connect(action: 'create' | 'join' | 'queue', code?: string, options: { listed?: boolean; autoJoin?: boolean; bots?: number } = {}) {
     this.close(false);
     // a resumed seat (join to the saved code) keeps its Play Now mark through session().pub
     this.viaQueue = action === 'queue' || !!options.listed;
@@ -127,7 +127,7 @@ class Net {
     ws.onopen = () => {
       const p = profileStore.get();
       const w = this.wanted!;
-      this.send({ t: 'hello', action: w.action, code: w.code, listed: w.listed, autoJoin: w.autoJoin, token: session().token, profile: p.secret, name: p.name, look: p.look });
+      this.send({ t: 'hello', action: w.action, code: w.code, listed: w.listed, autoJoin: w.autoJoin, bots: w.bots, token: session().token, profile: p.secret, name: p.name, look: p.look });
     };
     ws.onmessage = (ev) => {
       let m: ServerMsg;

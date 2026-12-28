@@ -323,6 +323,14 @@ export function createGameServer(config: ServerConfig = loadConfig(), deps: { re
           // a public room: listed for everyone in Play Now, with the strangers' defaults (camera and mic start off)
           if (msg.listed && cfg.matchmaking.enabled) { r.listed = true; r.isPublic = true; }
           target = r;
+          if (msg.bots && msg.bots > 0) {
+            const count = Math.min(10, msg.bots);
+            setTimeout(() => {
+              if (!r.closed && r.phase === 'lobby' && r.members[0]) {
+                for (let i = 0; i < count; i++) r.handle(r.members[0], { t: 'addBot' });
+              }
+            }, 0);
+          }
         } else {
           if (failedJoins.exhausted(ip)) return refuse('limit', 'Too many wrong room codes. Please wait a few minutes.');
           if (!joins.take(ip)) return refuse('limit', 'Too many join attempts from your network. Please wait a few minutes.');

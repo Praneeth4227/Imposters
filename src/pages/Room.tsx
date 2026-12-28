@@ -36,6 +36,8 @@ export function Room({ code }: { code: string }) {
   const [sel, setSel] = useState<string | null>(null);
   const [micCheck, setMicCheck] = useState(false);
   const [rulesOpen, setRulesOpen] = useState(false);
+  const [confirmLeave, setConfirmLeave] = useState(false);
+  const [chatDraft, setChatDraft] = useState('');
   const known = useRef<Record<string, PublicPlayer>>({});
   if (s) for (const p of s.players) known.current[p.id] = p;
 
@@ -251,7 +253,7 @@ export function Room({ code }: { code: string }) {
           <h2>Couldn't join the room</h2>
           <p className="muted">{ns.error}</p>
           <Btn color="pink" onClick={() => navigate(`/play/online?join=${code}`)}>Try again</Btn>
-          <Btn onClick={() => navigate('/')}>Back home</Btn>
+          <Btn onClick={() => navigate('/play')}>Back to Play</Btn>
         </div>
       </div>
     );
@@ -278,11 +280,15 @@ export function Room({ code }: { code: string }) {
     else void copy(inviteUrl, 'Invite link copied!');
   };
   const leave = () => { leaveRoom(); navigate('/play'); };
+  const requestLeave = () => {
+    if (s.phase !== 'lobby' && s.phase !== 'results') setConfirmLeave(true);
+    else leave();
+  };
   const final = s.matchOver;
   const gameOf = `Game ${s.game}`;
 
   const phaseTitle: Record<PublicState['phase'], [string, string]> = {
-    lobby: ['Lobby', `${s.players.length} player${s.players.length === 1 ? '' : 's'} · need ${MIN_PLAYERS}+`],
+    lobby: ['Lobby', `${s.players.length}/${MAX_ONLINE_PLAYERS} players · ${s.public ? '🌐 Public' : '🔒 Private'}`],
     reveal: ['Secret roles', `${gameOf} · hold your card to peek`],
     clues: [turnId === s.you.id ? 'Your word!' : `${name(turnId)}'s word${s.players.find((p) => p.id === turnId)?.botState === 'thinking' ? ' (thinking…)' : ''}`, `${gameOf} · Round ${s.clueRound}/${s.settings.clueRounds}${s.category ? ` · ${s.category}` : ''}`],
     discussion: ['Discuss!', s.players.some((p) => p.botState === 'typing') ? 'AI Bots are typing…' : s.players.some((p) => p.isBot) ? 'AI Bots listen — convince them!' : 'Who is bluffing?'],
@@ -307,7 +313,7 @@ export function Room({ code }: { code: string }) {
           <MicButton />
           <CamButton />
           <SoundButton />
-          <button className="icon-btn" aria-label="Leave room" title="Leave room" id="leave" onClick={() => { click(); leave(); }}>{Icon.exit}</button>
+          <button className="icon-btn" aria-label="Leave room" title="Leave room" id="leave" onClick={() => { click(); requestLeave(); }}>{Icon.exit}</button>
         </div>
       </div>
       {ns.status !== 'online' && <div className="chip pink conn" role="status">Connection lost — reconnecting…</div>}
@@ -340,8 +346,20 @@ export function Room({ code }: { code: string }) {
           {!waiting && s.phase === 'results' && s.result && <ResultsPanel s={s} isHost={isHost} name={name} known={known.current} final={final} onRules={() => setRulesOpen(true)} />}
           {!waiting && s.phase !== 'lobby' && s.phase !== 'reveal' && s.phase !== 'results' && s.you.role !== 'spectator' && <Peek s={s} />}
         </div>
-        {(chatOpen || s.phase === 'lobby' || s.phase === 'discussion') && <Chat s={s} open={chatOpen} onClose={() => setChatOpen(false)} />}
+        {(chatOpen || s.phase === 'lobby' || s.phase === 'discussion') && <Chat s={s} open={chatOpen} text={chatDraft} setText={setChatDraft} onClose={() => setChatOpen(false)} />}
       </div>
+      {confirmLeave && (
+        <div className="modal" role="dialog" aria-modal="true" aria-label="Leave game" onClick={() => setConfirmLeave(false)}>
+          <div className="panel col" style={{ maxWidth: 380 }} onClick={(e) => e.stopPropagation()}>
+            <h3>Leave this game?</h3>
+            <p className="muted">The round is still in progress.</p>
+            <div className="row wrap">
+              <Btn color="pink" onClick={() => { setConfirmLeave(false); leave(); }}>Yes, leave</Btn>
+              <Btn onClick={() => setConfirmLeave(false)}>Keep playing</Btn>
+            </div>
+          </div>
+        </div>
+      )}
       {sel && s.players.some((p) => p.id === sel) && <WordsSheet s={s} id={sel} onClose={() => setSel(null)} />}
       {micCheck && <MicCheck onClose={() => setMicCheck(false)} />}
       {rulesOpen && <RulesSheet s={s} isHost={isHost} onClose={() => setRulesOpen(false)} />}
@@ -548,7 +566,10 @@ function LobbyPanel({ s, me, isHost, onMicCheck, onRules }: { s: PublicState; me
     <>
       <div className="row wrap">
         <div className="lobby-head">
-          <h3>{isHost ? "You're the host" : `Waiting for ${s.players.find((p) => p.id === s.hostId)?.name ?? 'the host'}`}</h3>
+          <div className="row" style={{ gap: 8, alignItems: 'center' }}>
+            <h3>{isHost ? "You're the host" : `Waiting for ${s.players.find((p) => p.id === s.hostId)?.name ?? 'the host'}`}</h3>
+            <span className="chip" style={{ fontSize: 11, padding: '2px 8px' }}>{s.public ? '🌐 Public' : '🔒 Private'}</span>
+          </div>
           <p className="muted" data-testid="lobby-status"><span className="lobby-full-status">{why}</span><span className="lobby-ready-count">{present.length < MIN_PLAYERS ? why : `${present.length - unready.length}/${present.length} ready`}</span></p>
         </div>
         <div className="row wrap lobby-btns">
@@ -558,7 +579,7 @@ function LobbyPanel({ s, me, isHost, onMicCheck, onRules }: { s: PublicState; me
           {isHost && <Btn size="small" color="yellow" id="add-bot" disabled={s.players.length >= MAX_ONLINE_PLAYERS} onClick={() => {
             if (!s.players.some((p) => p.isBot)) toast('🤖 AI Bots added — they think, bluff, chat & vote!');
             net.send({ t: 'addBot' });
-          }}>+ Add AI Bot</Btn>}
+          }}>{s.players.length >= MAX_ONLINE_PLAYERS ? 'Room full' : '+ Add AI Bot'}</Btn>}
           {isHost && s.players.some((p) => p.isBot) && (
             <Btn size="small" onClick={() => {
               const bots = s.players.filter((p) => p.isBot);
@@ -888,13 +909,13 @@ function ResultsPanel({ s, isHost, name, known, final, onRules }: { s: PublicSta
       {!final && <div className="votes-list" aria-label="Who voted for whom">
         {Object.keys(r.deltas).map((id) => (
           <div key={id} className={r.imposterIds.includes(r.votes[id]) ? 'hit' : ''}>
-            <b>{name(id)}</b> → {r.votes[id] ? name(r.votes[id]) : <i>no vote</i>} {r.deltas[id] > 0 && <span className="delta">+{r.deltas[id]}</span>}
+            <b>{name(id)}</b> → {r.votes[id] ? name(r.votes[id]) : <i>no vote</i>}{r.voteReasons?.[id] ? <small className="muted"> ({r.voteReasons[id]})</small> : null} {r.deltas[id] > 0 && <span className="delta">+{r.deltas[id]}</span>}
           </div>
         ))}
       </div>}
       <h3 className="center">{final ? 'Final rankings' : 'Rankings so far'}</h3>
       <div className="list" aria-label="Scoreboard">
-        {board.slice(0, 3).map((p) => (
+        {board.map((p) => (
           <div className="li" key={p.id} style={{ padding: '5px 12px', gap: 8 }}>
             <span className={`rank r${board.findIndex((other) => other.score === p.score) + 1}`} style={{ width: 28, height: 28, fontSize: 14 }}>{board.findIndex((other) => other.score === p.score) + 1}</span><ColorDot hex={colorOf(p.look.color).hex} />
             <span className="grow">{p.isBot ? `🤖 ${p.name}` : p.name}</span>{!final && (r.deltas[p.id] ?? 0) > 0 && <span className="delta">+{r.deltas[p.id]}</span>}<span className="pts">{p.score}</span>
@@ -919,8 +940,7 @@ function ResultsPanel({ s, isHost, name, known, final, onRules }: { s: PublicSta
   );
 }
 
-function Chat({ s, open, onClose }: { s: PublicState; open: boolean; onClose: () => void }) {
-  const [text, setText] = useState('');
+function Chat({ s, open, text, setText, onClose }: { s: PublicState; open: boolean; text: string; setText: (v: string) => void; onClose: () => void }) {
   const log = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   useEffect(() => { log.current?.scrollTo(0, 1e6); }, [s.chat.length]);
@@ -960,6 +980,7 @@ function Chat({ s, open, onClose }: { s: PublicState; open: boolean; onClose: ()
       )}
       <form onSubmit={(e) => { e.preventDefault(); if (text.trim()) { net.send({ t: 'chat', text }); setText(''); } }}>
         <input ref={inputRef} className="text" value={text} maxLength={140} placeholder="Message… (type @ or a name)" aria-label="Chat message" onChange={(e) => setText(e.target.value)} onBlur={() => window.scrollTo(0, 0)} />
+        {text.length >= 100 && <small className="muted" style={{ alignSelf: 'center', fontSize: 11 }}>{text.length}/140</small>}
         <Btn size="small" color="blue" type="submit">Send</Btn>
       </form>
     </div>
