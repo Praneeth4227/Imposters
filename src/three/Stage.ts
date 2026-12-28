@@ -703,4 +703,23 @@ export class Stage {
     this.world.update(reduced ? 0 : t, reduced ? 0 : dt);
     this.renderer.render(this.scene, this.camera);
   };
+
+  /** Synchronously renders the current 3D stage into a 2D canvas snapshot for share cards. */
+  captureSnapshot(): HTMLCanvasElement | null {
+    try {
+      this.renderer.render(this.scene, this.camera);
+      const w = this.canvas.width;
+      const h = this.canvas.height;
+      if (!w || !h) return null;
+      const snap = document.createElement('canvas');
+      snap.width = w;
+      snap.height = h;
+      const ctx = snap.getContext('2d');
+      if (!ctx) return null;
+      ctx.drawImage(this.canvas, 0, 0);
+      return snap;
+    } catch {
+      return null;
+    }
+  }
 }

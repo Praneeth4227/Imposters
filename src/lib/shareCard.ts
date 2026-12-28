@@ -1,4 +1,5 @@
 import { colorOf } from '../../shared/cosmetics';
+import { getStage } from './stage';
 import { toast } from './store';
 
 export interface ShareCardInput {
@@ -28,13 +29,34 @@ function drawSparkle(ctx: CanvasRenderingContext2D, cx: number, cy: number, r: n
   ctx.restore();
 }
 
+function drawConfetti(ctx: CanvasRenderingContext2D, W: number, H: number) {
+  const pieces: [number, number, number, number, number, string][] = [
+    [92, 265, 18, 9, 0.4, '#ffd23f'],
+    [186, 330, 14, 8, -0.6, '#ff5a9e'],
+    [972, 285, 18, 9, -0.45, '#3ef0a0'],
+    [894, 360, 14, 8, 0.55, '#38b6ff'],
+    [72, 540, 16, 8, 0.8, '#ff8c42'],
+    [1005, 560, 16, 8, -0.7, '#ffd23f'],
+    [125, 730, 14, 8, -0.35, '#ff5a9e'],
+    [955, 720, 15, 8, 0.4, '#3ef0a0'],
+  ];
+  for (const [x, y, w, h, rot, col] of pieces) {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(rot);
+    ctx.fillStyle = col;
+    roundRect(ctx, -w / 2, -h / 2, w, h, 3);
+    ctx.fill();
+    ctx.restore();
+  }
+}
+
 function drawMiniGuy(ctx: CanvasRenderingContext2D, cx: number, cy: number, scale: number, hex: string) {
   ctx.save();
   ctx.translate(cx, cy);
   ctx.scale(scale, scale);
   const INK = '#2b1b4e';
 
-  // Body
   ctx.fillStyle = hex;
   ctx.strokeStyle = INK;
   ctx.lineWidth = 4.5;
@@ -43,7 +65,6 @@ function drawMiniGuy(ctx: CanvasRenderingContext2D, cx: number, cy: number, scal
   ctx.fill();
   ctx.stroke();
 
-  // Visor face
   ctx.fillStyle = '#fff7e8';
   ctx.lineWidth = 3.2;
   ctx.beginPath();
@@ -51,7 +72,6 @@ function drawMiniGuy(ctx: CanvasRenderingContext2D, cx: number, cy: number, scal
   ctx.fill();
   ctx.stroke();
 
-  // Eyes + smile
   ctx.fillStyle = INK;
   ctx.beginPath();
   ctx.arc(-4.5, -4, 2.3, 0, Math.PI * 2);
@@ -67,8 +87,38 @@ function drawMiniGuy(ctx: CanvasRenderingContext2D, cx: number, cy: number, scal
   ctx.restore();
 }
 
+function drawStageCover(
+  ctx: CanvasRenderingContext2D,
+  snap: HTMLCanvasElement,
+  dx: number,
+  dy: number,
+  dw: number,
+  dh: number,
+  focusY = 0.44,
+) {
+  const sw = snap.width;
+  const sh = snap.height;
+  const srcAspect = sw / sh;
+  const dstAspect = dw / dh;
+  let sx = 0;
+  let sy = 0;
+  let cw = sw;
+  let ch = sh;
+  if (srcAspect > dstAspect) {
+    cw = sh * dstAspect;
+    sx = (sw - cw) * 0.5;
+  } else {
+    ch = sw / dstAspect;
+    sy = Math.max(0, Math.min(sh - ch, (sh - ch) * focusY));
+  }
+  ctx.drawImage(snap, sx, sy, cw, ch, dx, dy, dw, dh);
+}
+
 async function renderCardBlob(input: ShareCardInput): Promise<Blob | null> {
+  // Capture the live 3D WebGL stage synchronously before any async font wait
+  const stageSnap = getStage()?.captureSnapshot() ?? null;
   try { await document.fonts?.ready; } catch { /* ignore */ }
+
   const W = 1080;
   const H = 1350;
   const canvas = document.createElement('canvas');
@@ -81,95 +131,81 @@ async function renderCardBlob(input: ShareCardInput): Promise<Blob | null> {
   const DISPLAY = "'Titan One', 'Arial Rounded MT Bold', system-ui, sans-serif";
   const BODY = "'Nunito Variable', 'Nunito', system-ui, sans-serif";
 
-  // 1. Vibrant sky-to-candy gradient
-  const bg = ctx.createLinearGradient(0, 0, 0, H);
-  bg.addColorStop(0, '#4ca8ff');
-  bg.addColorStop(0.45, '#b6e4ff');
-  bg.addColorStop(1, '#ffcce8');
-  ctx.fillStyle = bg;
+  // 1. Base deep-violet poster backdrop
+  const baseBg = ctx.createLinearGradient(0, 0, 0, H);
+  baseBg.addColorStop(0, '#3a8cff');
+  baseBg.addColorStop(0.55, '#47257e');
+  baseBg.addColorStop(1, '#261447');
+  ctx.fillStyle = baseBg;
   ctx.fillRect(0, 0, W, H);
 
-  // 2. Subtle rainbow arc behind header
-  const rainbow = ['#ff5a9e', '#ffb347', '#ffd23f', '#3ddc97', '#38b6ff'];
-  rainbow.forEach((col, idx) => {
-    ctx.beginPath();
-    ctx.arc(W / 2, 340, 440 - idx * 24, Math.PI, 0);
-    ctx.strokeStyle = col;
-    ctx.globalAlpha = 0.24;
-    ctx.lineWidth = 22;
-    ctx.stroke();
-  });
-  ctx.globalAlpha = 1;
-
-  // 3. Soft clouds + sparkles
-  ctx.fillStyle = 'rgba(255, 255, 255, 0.58)';
-  for (const [cx, cy, r] of [
-    [130, 140, 92], [220, 160, 68], [910, 175, 104], [995, 200, 72],
-    [115, 1185, 115], [965, 1155, 95],
-  ]) {
-    ctx.beginPath();
-    ctx.arc(cx, cy, r, 0, Math.PI * 2);
-    ctx.fill();
+  // 2. Live 3D Stage Snapshot hero (upper 70% of poster) or fallback rainbow sky
+  const stageH = 920;
+  if (stageSnap) {
+    drawStageCover(ctx, stageSnap, 0, 0, W, stageH, 0.42);
+  } else {
+    const sky = ctx.createLinearGradient(0, 0, 0, stageH);
+    sky.addColorStop(0, '#4ca8ff');
+    sky.addColorStop(0.65, '#b6e4ff');
+    sky.addColorStop(1, '#ffcce8');
+    ctx.fillStyle = sky;
+    ctx.fillRect(0, 0, W, stageH);
+    const rainbow = ['#ff5a9e', '#ffb347', '#ffd23f', '#3ddc97', '#38b6ff'];
+    rainbow.forEach((col, idx) => {
+      ctx.beginPath();
+      ctx.arc(W / 2, 540, 440 - idx * 24, Math.PI, 0);
+      ctx.strokeStyle = col;
+      ctx.globalAlpha = 0.28;
+      ctx.lineWidth = 22;
+      ctx.stroke();
+    });
+    ctx.globalAlpha = 1;
   }
-  drawSparkle(ctx, 175, 265, 20, '#ffd23f');
-  drawSparkle(ctx, 905, 245, 24, '#ffffff');
-  drawSparkle(ctx, 110, 890, 18, '#ffffff');
-  drawSparkle(ctx, 965, 940, 20, '#ffd23f');
 
-  // 4. Brand Header with Bean-O mascot
+  // Top contrast scrim for poster typography
+  const topScrim = ctx.createLinearGradient(0, 0, 0, 290);
+  topScrim.addColorStop(0, 'rgba(26, 12, 54, 0.72)');
+  topScrim.addColorStop(0.65, 'rgba(26, 12, 54, 0.34)');
+  topScrim.addColorStop(1, 'rgba(26, 12, 54, 0)');
+  ctx.fillStyle = topScrim;
+  ctx.fillRect(0, 0, W, 290);
+
+  // Bottom blend scrim melting the 3D stage into the poster base
+  const bottomScrim = ctx.createLinearGradient(0, 680, 0, stageH);
+  bottomScrim.addColorStop(0, 'rgba(38, 20, 71, 0)');
+  bottomScrim.addColorStop(1, '#2b1b4e');
+  ctx.fillStyle = bottomScrim;
+  ctx.fillRect(0, 680, W, stageH - 680);
+
+  // 3. Sparkles & confetti accents
+  drawConfetti(ctx, W, H);
+  drawSparkle(ctx, 98, 175, 22, '#ffd23f');
+  drawSparkle(ctx, 982, 165, 24, '#ffffff');
+  drawSparkle(ctx, 88, 665, 16, '#ffffff');
+  drawSparkle(ctx, 992, 650, 18, '#ffd23f');
+
+  // 4. Top Bar: Brand pill (left) + Mode/Category pill (right)
   ctx.save();
-  ctx.translate(W / 2, 138);
-  ctx.rotate(-0.045);
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.lineJoin = 'round';
-
-  // "IMP [guy] STER"
-  ctx.font = `900 66px ${DISPLAY}`;
-  ctx.lineWidth = 15;
-  ctx.strokeStyle = INK;
-  ctx.strokeText('IMP   STER', 0, -34);
-  ctx.fillStyle = '#ffffff';
-  ctx.fillText('IMP   STER', 0, -34);
-  drawMiniGuy(ctx, -20, -37, 0.92, '#ff4f9a');
-
-  // "GUYS"
-  ctx.font = `900 94px ${DISPLAY}`;
-  ctx.lineWidth = 18;
-  ctx.strokeStyle = INK;
-  ctx.strokeText('GUYS', 0, 50);
-  ctx.fillStyle = '#ffd23f';
-  ctx.fillText('GUYS', 0, 50);
-  ctx.restore();
-
-  // 5. Main Cream Card with hard cartoon shadow + inner sheen
-  const cardX = 72;
-  const cardY = 262;
-  const cardW = W - 144;
-  const cardH = 930;
-
-  ctx.fillStyle = INK;
-  roundRect(ctx, cardX, cardY + 16, cardW, cardH, 48);
+  ctx.fillStyle = 'rgba(255, 253, 248, 0.96)';
+  roundRect(ctx, 56, 42, 340, 58, 29);
   ctx.fill();
-
-  const cardGrad = ctx.createLinearGradient(0, cardY, 0, cardY + cardH);
-  cardGrad.addColorStop(0, '#fffdf7');
-  cardGrad.addColorStop(1, '#fff5e4');
-  ctx.fillStyle = cardGrad;
-  roundRect(ctx, cardX, cardY, cardW, cardH, 48);
-  ctx.fill();
-  ctx.lineWidth = 8;
+  ctx.lineWidth = 4.5;
   ctx.strokeStyle = INK;
   ctx.stroke();
+  drawMiniGuy(ctx, 96, 71, 0.62, '#ff4f9a');
+  ctx.fillStyle = INK;
+  ctx.font = `900 25px ${DISPLAY}`;
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('IMPOSTER GUYS', 128, 73);
+  ctx.restore();
 
-  // Mode + Category pill
   const pillText = input.category ? `${input.mode.toUpperCase()} · ${input.category.toUpperCase()}` : input.mode.toUpperCase();
-  ctx.font = `900 26px ${BODY}`;
-  const pillW = Math.min(cardW - 80, ctx.measureText(pillText).width + 64);
-  const pillX = W / 2 - pillW / 2;
-  const pillY = cardY + 42;
+  ctx.font = `900 22px ${BODY}`;
+  const pillW = Math.min(440, ctx.measureText(pillText).width + 52);
+  const pillX = W - 56 - pillW;
   ctx.fillStyle = '#ffd23f';
-  roundRect(ctx, pillX, pillY, pillW, 50, 25);
+  roundRect(ctx, pillX, 44, pillW, 54, 27);
   ctx.fill();
   ctx.lineWidth = 4.5;
   ctx.strokeStyle = INK;
@@ -177,96 +213,134 @@ async function renderCardBlob(input: ShareCardInput): Promise<Blob | null> {
   ctx.fillStyle = INK;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText(pillText, W / 2, pillY + 26);
+  ctx.fillText(pillText, pillX + pillW / 2, 72);
 
-  // Outcome headline
-  ctx.font = `900 66px ${DISPLAY}`;
+  // 5. Bold 3D-extruded Poster Headline + Subline
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
   ctx.lineJoin = 'round';
-  ctx.lineWidth = 13;
+  ctx.font = `900 78px ${DISPLAY}`;
+  // Hard 3D shadow
+  ctx.lineWidth = 18;
   ctx.strokeStyle = INK;
-  ctx.strokeText(input.headline, W / 2, cardY + 164, cardW - 76);
-  ctx.fillStyle = input.caught ? '#2ed68e' : '#ff4f9a';
-  ctx.fillText(input.headline, W / 2, cardY + 164, cardW - 76);
+  ctx.strokeText(input.headline, W / 2, 168, W - 96);
+  ctx.fillStyle = INK;
+  ctx.fillText(input.headline, W / 2, 168, W - 96);
+  // Crisp outline + vibrant fill
+  ctx.lineWidth = 15;
+  ctx.strokeStyle = INK;
+  ctx.strokeText(input.headline, W / 2, 158, W - 96);
+  ctx.fillStyle = input.caught ? '#3ef0a0' : '#ff5a9e';
+  ctx.fillText(input.headline, W / 2, 158, W - 96);
 
-  // Subline
-  ctx.font = `800 32px ${BODY}`;
-  ctx.fillStyle = '#5b4a86';
-  ctx.fillText(input.subline, W / 2, cardY + 230, cardW - 80);
+  // Subline pill
+  ctx.font = `800 28px ${BODY}`;
+  const subW = Math.min(W - 120, ctx.measureText(input.subline).width + 64);
+  ctx.fillStyle = 'rgba(43, 27, 78, 0.86)';
+  roundRect(ctx, W / 2 - subW / 2, 214, subW, 48, 24);
+  ctx.fill();
+  ctx.lineWidth = 3;
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.45)';
+  ctx.stroke();
+  ctx.fillStyle = '#ffffff';
+  ctx.fillText(input.subline, W / 2, 239, W - 150);
 
-  // Divider label
-  ctx.font = `900 22px ${BODY}`;
-  ctx.fillStyle = '#8e7cb8';
-  ctx.fillText('STANDINGS', W / 2, cardY + 286);
-
-  // Standings rows with cute mini-Guy avatars
+  // 6. Scoreboard Card docked at bottom over stage fade
+  const cardX = 56;
+  const cardY = 772;
+  const cardW = W - 112;
   const rows = input.topPlayers.slice(0, 4);
-  const rowX = cardX + 44;
-  const rowW = cardW - 88;
-  const rowH = 118;
-  const startY = cardY + 322;
+  const extraCount = Math.max(0, input.topPlayers.length - rows.length);
+  const cardH = 446;
+
+  // Card hard 3D shadow
+  ctx.fillStyle = '#170c2e';
+  roundRect(ctx, cardX, cardY + 12, cardW, cardH, 40);
+  ctx.fill();
+
+  const cardGrad = ctx.createLinearGradient(0, cardY, 0, cardY + cardH);
+  cardGrad.addColorStop(0, '#fffdf9');
+  cardGrad.addColorStop(1, '#fff4e3');
+  ctx.fillStyle = cardGrad;
+  roundRect(ctx, cardX, cardY, cardW, cardH, 40);
+  ctx.fill();
+  ctx.lineWidth = 6.5;
+  ctx.strokeStyle = INK;
+  ctx.stroke();
+
+  const rowX = cardX + 28;
+  const rowW = cardW - 56;
+  const rowH = extraCount > 0 ? 84 : 92;
+  const gap = 12;
+  const startY = cardY + 26;
   const rankColors = ['#ffd23f', '#dfe6f2', '#ffb37a', '#e9e1fb'];
 
   rows.forEach((p, i) => {
-    const ry = startY + i * (rowH + 18);
+    const ry = startY + i * (rowH + gap);
 
-    // Row shadow
     ctx.fillStyle = INK;
-    roundRect(ctx, rowX, ry + 6, rowW, rowH, 30);
+    roundRect(ctx, rowX, ry + 4, rowW, rowH, 24);
     ctx.fill();
 
-    // Row background (highlight #1 in warm gold)
-    ctx.fillStyle = i === 0 ? '#fff6d1' : '#ffffff';
-    roundRect(ctx, rowX, ry, rowW, rowH, 30);
+    ctx.fillStyle = i === 0 ? '#fff3bf' : '#ffffff';
+    roundRect(ctx, rowX, ry, rowW, rowH, 24);
     ctx.fill();
-    ctx.lineWidth = 5;
+    ctx.lineWidth = 4;
     ctx.strokeStyle = INK;
     ctx.stroke();
 
-    // Rank badge
+    // Rank circle
     ctx.fillStyle = rankColors[i] ?? '#e9e1fb';
     ctx.beginPath();
-    ctx.arc(rowX + 54, ry + rowH / 2, 28, 0, Math.PI * 2);
+    ctx.arc(rowX + 44, ry + rowH / 2, 23, 0, Math.PI * 2);
     ctx.fill();
-    ctx.lineWidth = 4;
+    ctx.lineWidth = 3.5;
     ctx.stroke();
     ctx.fillStyle = INK;
-    ctx.font = `900 28px ${DISPLAY}`;
+    ctx.font = `900 24px ${DISPLAY}`;
     ctx.textAlign = 'center';
-    ctx.fillText(i === 0 ? '👑' : String(i + 1), rowX + 54, ry + rowH / 2 + 2);
+    ctx.fillText(i === 0 ? '👑' : String(i + 1), rowX + 44, ry + rowH / 2 + 2);
 
     // Mini 2D Guy avatar
-    drawMiniGuy(ctx, rowX + 126, ry + rowH / 2, 0.88, colorOf(p.color).hex);
+    drawMiniGuy(ctx, rowX + 104, ry + rowH / 2, 0.72, colorOf(p.color).hex);
 
     // Player name
     ctx.textAlign = 'left';
     ctx.fillStyle = INK;
-    ctx.font = `900 35px ${BODY}`;
-    ctx.fillText(p.name, rowX + 174, ry + rowH / 2 + 2, rowW - 330);
+    ctx.font = `900 32px ${BODY}`;
+    ctx.fillText(p.name, rowX + 144, ry + rowH / 2 + 2, rowW - 290);
 
-    // Score pill
+    // Score
     ctx.textAlign = 'right';
-    ctx.font = `900 38px ${DISPLAY}`;
+    ctx.font = `900 34px ${DISPLAY}`;
     ctx.fillStyle = i === 0 ? '#d92a78' : INK;
-    ctx.fillText(`${p.score} pts`, rowX + rowW - 30, ry + rowH / 2 + 2);
+    ctx.fillText(`${p.score} pts`, rowX + rowW - 24, ry + rowH / 2 + 2);
   });
 
-  // 6. Glossy 3D Footer CTA pill
-  const ctaW = 670;
-  const ctaH = 76;
+  if (extraCount > 0) {
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#6f5c9c';
+    ctx.font = `800 22px ${BODY}`;
+    ctx.fillText(`+ ${extraCount} more player${extraCount === 1 ? '' : 's'}`, W / 2, cardY + cardH - 22);
+  }
+
+  // 7. Glossy 3D Footer CTA pill
+  const ctaW = 680;
+  const ctaH = 74;
   const ctaX = W / 2 - ctaW / 2;
-  const ctaY = 1230;
-  ctx.fillStyle = INK;
-  roundRect(ctx, ctaX, ctaY + 8, ctaW, ctaH, 38);
+  const ctaY = 1244;
+  ctx.fillStyle = '#120826';
+  roundRect(ctx, ctaX, ctaY + 8, ctaW, ctaH, 37);
   ctx.fill();
-  ctx.fillStyle = '#3ddc97';
-  roundRect(ctx, ctaX, ctaY, ctaW, ctaH, 38);
+  ctx.fillStyle = '#3ef0a0';
+  roundRect(ctx, ctaX, ctaY, ctaW, ctaH, 37);
   ctx.fill();
-  ctx.lineWidth = 6;
+  ctx.lineWidth = 5.5;
   ctx.strokeStyle = INK;
   ctx.stroke();
   ctx.fillStyle = INK;
   ctx.textAlign = 'center';
-  ctx.font = `900 32px ${DISPLAY}`;
+  ctx.font = `900 31px ${DISPLAY}`;
   ctx.fillText('PLAY FREE · IMPOSTERGUYS.COM', W / 2, ctaY + ctaH / 2 + 2);
 
   return new Promise((resolve) => canvas.toBlob((blob) => resolve(blob), 'image/png'));
