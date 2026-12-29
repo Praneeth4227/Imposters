@@ -1,4 +1,5 @@
 import { Suspense, lazy, useEffect, useRef, useState } from 'react';
+import { Analytics } from '@vercel/analytics/react';
 import { Nav, Toasts } from './components/ui';
 import { sound } from './lib/audio';
 import { useRoute } from './lib/router';
@@ -99,6 +100,7 @@ export function App() {
         </div>
       )}
       <Toasts />
+      <Analytics />
     </>
   );
 }
