@@ -878,7 +878,7 @@ function ResultsPanel({ s, isHost, name, known, final, onRules }: { s: PublicSta
   const shareResult = () => {
     const meImp = r.imposterIds.includes(s.you.id);
     const headline = final
-      ? `${champs.map((p) => p.name).join(' & ')} WIN!`
+      ? `${champs.map((p) => p.name).join(' & ')} ${champs.length === 1 ? 'WINS!' : 'WIN!'}`
       : meImp
         ? (r.caughtIds.includes(s.you.id) ? 'BUSTED!' : 'I ESCAPED!')
         : (r.caught ? 'IMPOSTER CAUGHT!' : 'IMPOSTER ESCAPED!');
