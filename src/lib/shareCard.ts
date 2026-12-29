@@ -50,32 +50,32 @@ async function renderCardBlob(input: ShareCardInput): Promise<Blob | null> {
 
   // 2. Brand Header
   ctx.save();
-  ctx.translate(W / 2, 132);
+  ctx.translate(W / 2, 148);
   ctx.rotate(-0.04);
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.lineJoin = 'round';
 
-  ctx.font = `900 68px ${DISPLAY}`;
-  ctx.lineWidth = 15;
+  ctx.font = `900 64px ${DISPLAY}`;
+  ctx.lineWidth = 14;
   ctx.strokeStyle = INK;
-  ctx.strokeText('IMPOSTER', 0, -34);
+  ctx.strokeText('IMPOSTER', 0, -40);
   ctx.fillStyle = '#ffffff';
-  ctx.fillText('IMPOSTER', 0, -34);
+  ctx.fillText('IMPOSTER', 0, -40);
 
-  ctx.font = `900 94px ${DISPLAY}`;
-  ctx.lineWidth = 18;
+  ctx.font = `900 88px ${DISPLAY}`;
+  ctx.lineWidth = 17;
   ctx.strokeStyle = INK;
-  ctx.strokeText('GUYS', 0, 48);
+  ctx.strokeText('GUYS', 0, 42);
   ctx.fillStyle = '#ffd23f';
-  ctx.fillText('GUYS', 0, 48);
+  ctx.fillText('GUYS', 0, 42);
   ctx.restore();
 
   // 3. Main Cream Card with hard cartoon shadow
   const cardX = 72;
-  const cardY = 266;
+  const cardY = 276;
   const cardW = W - 144;
-  const cardH = 922;
+  const cardH = 912;
 
   ctx.fillStyle = INK;
   roundRect(ctx, cardX, cardY + 14, cardW, cardH, 48);
