@@ -200,16 +200,17 @@ async function renderCardBlob(input: ShareCardInput): Promise<Blob | null> {
 export async function shareResultCard(input: ShareCardInput): Promise<void> {
   const blob = await renderCardBlob(input);
   const gameUrl = `${location.origin}/`;
-  const shareText = `We just played Imposter Guys! ${input.headline} (${input.subline}).\nThink you can spot the imposter? Play free with friends:\n${gameUrl}`;
+  const shareText = `Can you spot the imposter? 🕵️‍♂️ ${input.headline}\nPlay free: ${gameUrl}`;
 
   if (!blob) {
     try { await navigator.clipboard.writeText(shareText); toast('Result copied!', 'good'); } catch { /* ignore */ }
     return;
   }
 
+  const isMobile = matchMedia('(pointer: coarse)').matches || /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
   const file = new File([blob], 'imposter-guys-result.png', { type: 'image/png' });
   try {
-    if (navigator.canShare?.({ files: [file] })) {
+    if (isMobile && navigator.canShare?.({ files: [file] })) {
       await navigator.share({ files: [file], title: 'Imposter Guys', text: shareText });
       return;
     }
@@ -226,5 +227,5 @@ export async function shareResultCard(input: ShareCardInput): Promise<void> {
   a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 4000);
   try { await navigator.clipboard.writeText(shareText); } catch { /* ignore */ }
-  toast('Result photo saved & link copied!', 'good');
+  toast('Result photo saved & message copied!', 'good');
 }
