@@ -183,7 +183,7 @@ export function Offline() {
   );
   const top = (title: string, sub?: string, timer?: React.ReactNode) => (
     <div className="hud-top">
-      <div className="code-box" style={{ padding: '8px 14px' }}><div><small>Offline</small><b style={{ fontSize: 18, letterSpacing: '.04em' }}>Round {round?.n ?? 1}</b></div></div>
+      <div className="code-box" style={{ padding: '8px 14px' }}><div><small>Pass &amp; Play</small><b style={{ fontSize: 18, letterSpacing: '.04em' }}>Round {round?.n ?? 1}</b></div></div>
       <PhasePill title={title} sub={sub} timer={timer} />
       <div className="hud-actions"><SoundButton /><button className="icon-btn" aria-label="Quit game" title="Quit" onClick={() => { click(); setConfirmQuit(true); }}>{Icon.exit}</button></div>
     </div>
@@ -197,7 +197,7 @@ export function Offline() {
         <div className="hud-top"><span className="grow" /><div className="hud-actions"><SoundButton /><button className="icon-btn" aria-label="Back" onClick={() => { click(); exit(); }}>{Icon.close}</button></div></div>
         <div className="split" style={{ paddingTop: 0 }}>
           <div className="panel glass side col">
-            <div><h2>Play Offline</h2><p className="muted">One device, {MIN_PLAYERS}–{MAX_PLAYERS} friends. No internet or camera needed.</p></div>
+            <div><h2>Pass &amp; Play</h2><p className="muted">One device, {MIN_PLAYERS}–{MAX_PLAYERS} friends. No internet or camera needed.</p></div>
             <div className="name-rows">
               {players.map((p, i) => (
                 <div className="name-row" key={p.id}>
@@ -337,7 +337,7 @@ export function Offline() {
               caught: r.caught,
               headline: r.caught ? 'IMPOSTER CAUGHT!' : 'IMPOSTER ESCAPED!',
               subline: `${byId(r.imposterId).name} was the Imposter · Round ${round.n}`,
-              mode: 'Offline',
+              mode: 'Pass & Play',
               category: round.category,
               topPlayers: board.map((p) => ({ name: p.name, color: p.look.color, score: p.score })),
             });

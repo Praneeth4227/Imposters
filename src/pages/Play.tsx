@@ -34,9 +34,9 @@ export function PlayMenu() {
       <button className="panel mode-card" id="mode-offline" onClick={() => { click(); navigate('/play/offline'); }}>
         <span className="ico" style={{ background: 'var(--yellow)' }}>{Icon.phone}</span>
         <span className="col" style={{ gap: 6 }}>
-          <h2>Play Offline</h2>
+          <h2>Pass &amp; Play</h2>
           <span className="muted">One device, everyone in the same room. Pass it round, peek at your secret role, then talk it out.</span>
-          <span className="row wrap more"><span className="chip">Pass the device</span><span className="chip">No internet</span><span className="chip">No camera needed</span></span>
+          <span className="row wrap more"><span className="chip">3–10 players</span><span className="chip">No internet</span><span className="chip">No camera needed</span></span>
         </span>
       </button>
       {resume && (

@@ -53,8 +53,8 @@ export function HowTo() {
           <div className="panel glass col">
             <h3>Two ways to play</h3>
             <p className="muted"><b>Online:</b> one player creates a room and shares the 5-letter code (3–15 players), or add smart <b>AI Bots</b> to play solo right away! If you join while a round is running you'll watch until the next one starts.</p>
-            <p className="muted"><b>Offline:</b> one device for the whole group. Pass it around, hold the button to peek at your role, then give clues out loud.</p>
-            <div className="row wrap"><Btn color="pink" onClick={() => navigate('/play/online')}>Play Online</Btn><Btn color="yellow" onClick={() => navigate('/play/offline')}>Play Offline</Btn></div>
+            <p className="muted">In <b>Pass &amp; Play</b>, 3–10 friends share one device. Pass it around, hold the button to peek at your role, then give clues out loud.</p>
+            <div className="row wrap"><Btn color="pink" onClick={() => navigate('/play/online')}>Play Online</Btn><Btn color="yellow" onClick={() => navigate('/play/offline')}>Pass &amp; Play</Btn></div>
           </div>
           <div className="panel glass col">
             <h3>Your face, your rules</h3>
@@ -95,12 +95,12 @@ export function Leaderboard() {
         <div className="panel glass col">
           <div className="tabs" role="tablist">
             <button role="tab" aria-selected={tab === 'global'} className={tab === 'global' ? 'on' : ''} onClick={() => { click(); setTab('global'); }}>Online · everyone</button>
-            <button role="tab" aria-selected={tab === 'local'} className={tab === 'local' ? 'on' : ''} onClick={() => { click(); setTab('local'); }}>Offline · this device</button>
+            <button role="tab" aria-selected={tab === 'local'} className={tab === 'local' ? 'on' : ''} onClick={() => { click(); setTab('local'); }}>Pass &amp; Play</button>
           </div>
           {tab === 'global' && (
             err ? <div className="empty"><b>Can't reach the leaderboard</b>You seem to be offline.<div style={{ marginTop: 12 }}><Btn size="small" onClick={load}>Try again</Btn></div></div>
               : !rows ? <div className="empty"><div className="spinner" /></div>
-                : !enabled ? <div className="empty" data-testid="leaderboard-off"><b>Online rankings are coming soon</b>We'll switch them on once scores can be kept safely and fairly. Your own stats are on your Profile, and offline scores are in the other tab.</div>
+                : !enabled ? <div className="empty" data-testid="leaderboard-off"><b>Online rankings are coming soon</b>We'll switch them on once scores can be kept safely and fairly. Your own stats are on your Profile, and Pass &amp; Play scores are in the other tab.</div>
                 : !rows.length ? <div className="empty"><b>No scores yet</b>Be the first — play a round online.<div style={{ marginTop: 12 }}><Btn color="pink" onClick={() => navigate('/play/online')}>Play Online</Btn></div></div>
                   : (
                     <div className="list">
@@ -115,7 +115,7 @@ export function Leaderboard() {
                   )
           )}
           {tab === 'local' && (!local.length
-            ? <div className="empty"><b>No offline games yet</b>Scores from pass-the-device games on this device show up here.<div style={{ marginTop: 12 }}><Btn color="yellow" onClick={() => navigate('/play/offline')}>Play Offline</Btn></div></div>
+            ? <div className="empty"><b>No Pass &amp; Play games yet</b>Play a round on this device to see scores here.<div style={{ marginTop: 12 }}><Btn color="yellow" onClick={() => navigate('/play/offline')}>Pass &amp; Play</Btn></div></div>
             : (
               <div className="list">
                 {local.map((r, i) => (
@@ -184,7 +184,7 @@ export function ProfilePage() {
                 {p.history.slice(0, 8).map((g, i) => (
                   <div className="li" key={i}>
                     <span className={`chip ${g.me ? (g.me.won ? 'mint' : 'pink') : ''}`}>{g.me ? (g.me.won ? 'Won' : 'Lost') : 'Hosted'}</span>
-                    <span className="grow"><b>{g.word}</b><div className="muted" style={{ fontSize: 12 }}>{g.mode} · {g.imposter} was the imposter and {g.caught ? 'got caught' : 'escaped'}</div></span>
+                    <span className="grow"><b>{g.word}</b><div className="muted" style={{ fontSize: 12 }}>{g.mode === 'offline' ? 'Pass & Play' : 'Online'} · {g.imposter} was the imposter and {g.caught ? 'got caught' : 'escaped'}</div></span>
                     {g.me && <span className="pts">+{g.me.points}</span>}
                   </div>
                 ))}
@@ -273,7 +273,7 @@ export function PrivacyPage() {
         </div>
         <div className="panel glass col">
           <h3>Local Storage &amp; Game Rooms</h3>
-          <p className="muted">Your display name, character look, settings, and offline stats are stored locally in your browser (<code>localStorage</code>). Online room state is temporary and cleared when a room empties. If you report someone, we store the room code, time, both players’ display names and room identifiers, the reason, any note you add and up to five recent chat messages from the reported player. The default report retention period is 30 days.</p>
+          <p className="muted">Your display name, character look, settings, and Pass &amp; Play stats are stored locally in your browser (<code>localStorage</code>). Online room state is temporary and cleared when a room empties. If you report someone, we store the room code, time, both players’ display names and room identifiers, the reason, any note you add and up to five recent chat messages from the reported player. The default report retention period is 30 days.</p>
         </div>
         <div className="panel glass col">
           <h3>AI bots and game activity</h3>

@@ -5,7 +5,7 @@ export interface ShareCardInput {
   caught: boolean;
   headline: string;
   subline: string;
-  mode: 'Online' | 'Offline';
+  mode: 'Online' | 'Pass & Play';
   category?: string | null;
   topPlayers: { name: string; color: string; score: number }[];
 }

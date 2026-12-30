@@ -72,7 +72,7 @@ export function Home() {
         <div className="bottom col" style={{ gap: 14 }} ref={bottom}>
           <div className="cta">
             <Btn color="pink" size="big" id="play-online" onClick={() => navigate('/play/online')}>{Icon.globe} Play Online</Btn>
-            <Btn color="yellow" size="big" id="play-offline" onClick={() => navigate('/play/offline')}>{Icon.phone} Play Offline</Btn>
+            <Btn color="yellow" size="big" id="play-offline" onClick={() => navigate('/play/offline')}>{Icon.phone} Pass &amp; Play</Btn>
           </div>
           <div style={{ textAlign: 'center' }}>
             <Btn size="small" onClick={() => navigate('/play/online?solo=1')}>🤖 Play solo with AI Bots</Btn>
