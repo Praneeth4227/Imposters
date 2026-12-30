@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Look } from '../../shared/types';
-import { Btn, Icon, Logo, click } from '../components/ui';
+import { Btn, Icon, Logo, click, toggleCamera } from '../components/ui';
 import { faceStore } from '../lib/face';
 import { navigate } from '../lib/router';
 import { useScene } from '../lib/stage';
@@ -18,6 +18,11 @@ export function Home() {
   const profile = useStore(profileStore);
   const face = useStore(faceStore);
   const camOn = face.state === 'on';
+  const faceLabel = face.state === 'starting' ? 'Starting camera…'
+    : !camOn ? 'Put MY face on a Guy'
+    : face.loading ? 'Loading face tracking…'
+    : face.mode === 'basic' ? 'Basic camera · Centre your face'
+    : face.tracking ? 'Your face is live!' : 'Centre your face in view';
 
   // Phones: fit the 3D crew into the free space between the title and the buttons,
   // whatever the screen (or in-app browser) height is.
@@ -75,6 +80,12 @@ export function Home() {
         </div>
       </div>
       <div />
+      <div className="face-demo pe">
+        <Btn color={camOn ? 'mint' : 'purple'} id="try-face" onClick={() => void toggleCamera(!camOn && face.state !== 'starting')} aria-pressed={camOn || face.state === 'starting'}>
+          {camOn ? Icon.cam : Icon.camOff}
+          <span aria-live="polite">{faceLabel}</span>
+        </Btn>
+      </div>
       <footer className="home-legal pe" aria-label="Legal">
         <a href="/privacy" onClick={(e) => { e.preventDefault(); click(); navigate('/privacy'); }}>Privacy</a>
         <span aria-hidden="true">·</span>
