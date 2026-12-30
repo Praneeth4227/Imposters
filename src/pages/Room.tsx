@@ -286,9 +286,11 @@ export function Room({ code }: { code: string }) {
   };
   const final = s.matchOver;
   const gameOf = `Game ${s.game}`;
+  const connected = s.players.filter(p => p.connected).length;
+  const lobbyImposters = Math.min(connected, s.settings.imposters);
 
   const phaseTitle: Record<PublicState['phase'], [string, string]> = {
-    lobby: ['Lobby', `${s.players.length}/${MAX_ONLINE_PLAYERS} players · ${s.public ? '🌐 Public' : '🔒 Private'}`],
+    lobby: ['Lobby', `${connected}/${MAX_ONLINE_PLAYERS} players · ${lobbyImposters} imposter${lobbyImposters === 1 ? '' : 's'} · ${s.public ? '🌐 Public' : '🔒 Private'}`],
     reveal: ['Secret roles', `${gameOf} · hold your card to peek`],
     clues: [turnId === s.you.id ? 'Your word!' : `${name(turnId)}'s word${s.players.find((p) => p.id === turnId)?.botState === 'thinking' ? ' (thinking…)' : ''}`, `${gameOf} · Round ${s.clueRound}/${s.settings.clueRounds}${s.category ? ` · ${s.category}` : ''}`],
     discussion: ['Discuss!', s.players.some((p) => p.botState === 'typing') ? 'AI Bots are typing…' : s.players.some((p) => p.isBot) ? 'AI Bots listen — convince them!' : 'Who is bluffing?'],
@@ -490,7 +492,7 @@ function RulesSheet({ s, isHost, onClose }: { s: PublicState; isHost: boolean; o
   const [customDraft, setCustomDraft] = useState('');
   const setting = (k: NumericSetting, v: number) => { click(); net.send({ t: 'settings', settings: { [k]: v } }); };
   const rows: [NumericSetting, string, string, number[], (v: number) => string][] = [
-    ['imposters', 'Imposters per game', 'How many players get no secret word. Your choice — if you pick as many as there are players, everyone is an imposter.', [], (v) => String(v)],
+    ['imposters', 'Imposters per game', 'Auto counts bots too. 3–5 players get 1 imposter, 6–10 get 2, and 11–15 get 3. Use + or − to set a fixed count.', [], (v) => String(v)],
     ['clueRounds', 'Rounds per game', 'A round = everyone says ONE word, in turn. 2 rounds = 2 words each.', [], (v) => String(v)],
     ['turnSecs', 'Time to say a word', 'How long each player has on their turn.', [15, 20, 30, 45, 60], (v) => `${v}s`],
     ['discussSecs', 'Talk time before the vote', 'Everyone can speak (mic) or chat to work out who the imposter is.', [0, 30, 60, 120], (v) => (v ? `${v}s` : 'Off')],
@@ -511,10 +513,19 @@ function RulesSheet({ s, isHost, onClose }: { s: PublicState; isHost: boolean; o
           {k === 'imposters' || k === 'clueRounds'
             ? (
               // free choice: any number of imposters (up to the players in the game) and up to 10 rounds
-              <div className="stepper" data-testid={`step-${k}`}>
-                <button type="button" aria-label={`Fewer ${label.toLowerCase()}`} data-set={`${k}-down`} disabled={!canEdit || st[k] <= 1} onClick={() => setting(k, st[k] - 1)}>−</button>
-                <b>{st[k]}</b>
-                <button type="button" aria-label={`More ${label.toLowerCase()}`} data-set={`${k}-up`} disabled={!canEdit || st[k] >= (k === 'imposters' ? MAX_ONLINE_PLAYERS : 10)} onClick={() => setting(k, st[k] + 1)}>+</button>
+              <div className="row wrap">
+                <div className="stepper" data-testid={`step-${k}`}>
+                  <button type="button" aria-label={`Fewer ${label.toLowerCase()}`} data-set={`${k}-down`} disabled={!canEdit || st[k] <= 1} onClick={() => setting(k, st[k] - 1)}>−</button>
+                  <b>{st[k]}</b>
+                  <button type="button" aria-label={`More ${label.toLowerCase()}`} data-set={`${k}-up`} disabled={!canEdit || st[k] >= (k === 'imposters' ? MAX_ONLINE_PLAYERS : 10)} onClick={() => setting(k, st[k] + 1)}>+</button>
+                </div>
+                {k === 'imposters' && (
+                  <button type="button" className="auto-count" aria-pressed={!!st.autoImposters}
+                    disabled={!canEdit} onClick={() => {
+                      click();
+                      net.send({ t: 'settings', settings: { autoImposters: !st.autoImposters } });
+                    }}>Auto {st.autoImposters ? 'on' : 'off'}</button>
+                )}
               </div>
             )
             : <div className="tabs">{opts.map((o) => <button key={o} type="button" data-set={`${k}-${o}`} className={st[k] === o ? 'on' : ''} disabled={!canEdit} onClick={() => setting(k, o)}>{fmt(o)}</button>)}</div>}

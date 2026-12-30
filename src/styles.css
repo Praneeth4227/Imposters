@@ -524,6 +524,9 @@ input.text.big-word { font-family: var(--display); font-size: 22px; font-weight:
 }
 
 /* −/+ control for imposters and rounds in the rules sheet */
+.auto-count { border: 2px solid var(--ink); border-radius: 14px; padding: 8px 10px; font: 14px var(--display); color: var(--ink); background: white; }
+.auto-count[aria-pressed="true"] { background: var(--mint); }
+.auto-count:enabled { cursor: pointer; }
 .stepper { display: flex; align-items: center; border: 3px solid var(--ink); border-radius: 16px; background: #fff; overflow: hidden; width: max-content; }
 .stepper button { width: 46px; height: 42px; border: 0; background: #e9e1fb; font-family: var(--display); font-size: 24px; color: var(--ink); pointer-events: auto; cursor: pointer; }
 .stepper button:disabled { opacity: .35; cursor: default; }

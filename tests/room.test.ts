@@ -456,3 +456,67 @@ test('a full human lobby refuses extra guests', () => {
   assert.ok('error' in room.join({ token: 'extra', profile: '', name: 'Extra', look: {} }, () => {}));
   assert.equal(room.members.length, 15);
 });
+
+test('auto imposters scale both ways for people, bots and reconnected seats', () => {
+  const t = setup(11);
+  const count = () => t.state(0).settings.imposters;
+  assert.equal(count(), 3);
+  t.room.disconnect(t.members[10], t.sends[10]);
+  assert.equal(count(), 2);
+  t.room.join({ token: t.members[10].token, profile: 'prof-10', name: 'P10', look: {} }, t.sends[10]);
+  assert.equal(count(), 3);
+  for (let i = 10; i >= 5; i--) {
+    t.room.handle(t.members[i], { t: 'leave' });
+    assert.equal(count(), i >= 6 ? 2 : 1);
+  }
+  t.room.handle(t.members[0], { t: 'addBot' });
+  assert.equal(count(), 2);
+  t.room.handle(t.members[0], { t: 'removeBot', id: t.room.members.at(-1)!.id });
+  assert.equal(count(), 1);
+});
+
+test('host can restore automatic counts after setting a fixed count', () => {
+  const t = setup(6);
+  const host = t.members[0];
+  t.room.handle(host, { t: 'settings', settings: { imposters: 3 } });
+  t.room.handle(t.members[5], { t: 'leave' });
+  t.room.handle(t.members[1], { t: 'settings', settings: { autoImposters: true } });
+  assert.equal(t.state(0).settings.imposters, 3);
+  assert.equal(t.state(0).settings.autoImposters, false);
+  t.room.handle(host, { t: 'settings', settings: { autoImposters: true } });
+  assert.equal(t.state(0).settings.imposters, 1);
+  t.room.handle(host, { t: 'settings', settings: { voteSecs: 20 } });
+  t.room.handle(host, { t: 'addBot' });
+  assert.equal(t.state(0).settings.imposters, 2);
+});
+
+test('waiting players count for the next game without changing the current roles', () => {
+  const t = setup(5);
+  toVoting(t);
+  const guest = t.room.join({ token: 'new-player-token', profile: 'guest', name: 'Guest', look: {} }, () => {}) as Member;
+  assert.equal(t.room.viewFor(guest).you.role, 'spectator');
+  assert.equal(t.state(0).settings.imposters, 1);
+  for (const [i, member] of t.members.entries()) {
+    t.room.handle(member, { t: 'vote', target: t.members[(i + 1) % 5].id });
+  }
+  assert.equal(t.room.phase, 'results');
+  assert.equal(t.state(0).settings.imposters, 2);
+  t.room.handle(t.members[0], { t: 'next' });
+  assert.equal(t.room.members.filter(m => t.room.viewFor(m).you.role === 'imposter').length, 2);
+});
+
+test('a player leaving during a game reduces next game count at results', () => {
+  const t = setup(6);
+  toVoting(t);
+  const crew = t.members.find((m, i) => i > 0 && t.state(i).you.role === 'crew')!;
+  t.room.handle(crew, { t: 'leave' });
+  assert.equal(t.state(0).settings.imposters, 2);
+  const left = t.room.members;
+  for (const [i, member] of left.entries()) {
+    t.room.handle(member, { t: 'vote', target: left[(i + 1) % left.length].id });
+  }
+  assert.equal(t.room.phase, 'results');
+  assert.equal(t.state(0).settings.imposters, 1);
+  t.room.handle(left[0], { t: 'next' });
+  assert.equal(left.filter(m => t.room.viewFor(m).you.role === 'imposter').length, 1);
+});

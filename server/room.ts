@@ -97,7 +97,6 @@ export class Room {
   private usedBotLines = new Set<string>();
   private usedVoteReasons = new Set<string>();
   private chatFlippedBots = 0;
-  private manualImposters = false;
   private voteReasons = new Map<string, string>();
   private used = new Set<string>();
   private usedCustom = new Set<string>();
@@ -177,7 +176,6 @@ export class Room {
     };
     this.members.push(m);
     if (!this.hostId || !this.get(this.hostId)) this.hostId = m.id;
-    this.syncDefaultImposters();
     this.broadcast();
     return m;
   }
@@ -221,7 +219,6 @@ export class Room {
     this.members.splice(idx, 1);
     if (!this.members.length || !this.members.some((p) => !p.isBot)) return this.close();
     this.reassignHost();
-    this.syncDefaultImposters();
     const inRound = this.phase !== 'lobby' && this.phase !== 'results';
     if (inRound && m.active) {
       this.votes.delete(m.id);
@@ -258,17 +255,12 @@ export class Room {
     this.hooks.onEmpty(this);
   }
 
-  private recommendedImposters(n: number): number {
-    return n >= 11 ? 3 : n >= 6 ? 2 : 1;
-  }
-
+  /** Keep assigned roles stable until the next game, even if the waiting room changes. */
   private syncDefaultImposters() {
-    if (this.phase !== 'lobby' || this.manualImposters) return;
-    const rec = this.recommendedImposters(this.members.length);
-    if (rec !== this.settings.imposters) {
-      this.settings = { ...this.settings, imposters: rec };
-      this.notice = `${this.members.length} players — imposters auto-set to ${rec} (tap Game settings to change).`;
-    }
+    if (!this.settings.autoImposters || (this.phase !== 'lobby' && this.phase !== 'results')) return;
+    const n = this.members.filter(p => p.connected).length;
+    const imposters = n >= 11 ? 3 : n >= 6 ? 2 : 1;
+    if (this.settings.imposters !== imposters) this.settings = { ...this.settings, imposters };
   }
 
   private clearBotTimers() {
@@ -337,7 +329,6 @@ export class Room {
           dropTimer: null,
         };
         this.members.push(bot);
-        this.syncDefaultImposters();
         break;
       }
       case 'removeBot': {
@@ -483,7 +474,6 @@ export class Room {
 
   /** Clamps and stores rule changes (host between games, or the creator when the room is made). */
   handleSettings(raw: (Partial<RoomSettings> & { customWords?: string[] }) | undefined) {
-    if (raw && 'imposters' in raw && raw.imposters !== undefined) this.manualImposters = true;
     if (Array.isArray(raw?.customWords)) {
       const seen = new Set<string>();
       const cleaned: string[] = [];
@@ -501,6 +491,7 @@ export class Room {
       else if (typeof raw.category === 'string' && raw.category in WORD_BANK) category = raw.category;
     }
     const next: RoomSettings = {
+      autoImposters: raw?.autoImposters ?? (raw?.imposters === undefined && this.settings.autoImposters),
       imposters: clampInt(raw?.imposters, 1, MAX_ONLINE_PLAYERS, this.settings.imposters),
       clueRounds: clampInt(raw?.clueRounds, 1, 10, this.settings.clueRounds),
       turnSecs: clampInt(raw?.turnSecs, 10, 90, this.settings.turnSecs),
@@ -511,6 +502,7 @@ export class Room {
     if (category) next.category = category;
     if (this.customWords.length) next.customWordCount = this.customWords.length;
     this.settings = next;
+    this.syncDefaultImposters();
   }
 
   /** Most saved reports one player can send per room, most attempts (saved or failed), and request ids remembered per player. */
@@ -921,6 +913,7 @@ export class Room {
 
   broadcast() {
     if (this.closed) return;
+    this.syncDefaultImposters();
     for (const m of this.members) m.send?.({ t: 'state', s: this.viewFor(m) });
   }
 }

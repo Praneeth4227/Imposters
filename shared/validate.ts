@@ -48,6 +48,7 @@ function settings(v: unknown): boolean {
   for (const k of ['imposters', 'clueRounds', 'turnSecs', 'discussSecs', 'voteSecs', 'hints']) {
     if (v[k] !== undefined && !int(v[k], 0, 1000)) return false;
   }
+  if (v.autoImposters !== undefined && !bool(v.autoImposters)) return false;
   if (v.category !== undefined && !str(v.category, 40)) return false;
   if (v.customWords !== undefined && (!Array.isArray(v.customWords) || v.customWords.length > 30 || !v.customWords.every((w) => str(w, 40)))) return false;
   return true;

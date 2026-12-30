@@ -14,6 +14,8 @@ export type Role = 'crew' | 'imposter' | 'spectator';
 export interface RoomSettings {
   /** imposters per game (the host's choice; only capped by how many players are in the game) */
   imposters: number;
+  /** Scale the count with connected players between online games. */
+  autoImposters?: boolean;
   /** rounds per game: how many words each player says before the vote */
   clueRounds: number;
   turnSecs: number;
@@ -28,7 +30,7 @@ export interface RoomSettings {
   customWordCount?: number;
 }
 
-export const DEFAULT_SETTINGS: RoomSettings = { imposters: 1, clueRounds: 2, turnSecs: 30, discussSecs: 60, voteSecs: 45, hints: 1 };
+export const DEFAULT_SETTINGS: RoomSettings = { imposters: 1, autoImposters: true, clueRounds: 2, turnSecs: 30, discussSecs: 60, voteSecs: 45, hints: 1 };
 /** The host chooses freely; the only cap is the number of players actually in the game. */
 export const maxImposters = (players: number) => Math.max(1, players);
 export const MIN_PLAYERS = 3;
