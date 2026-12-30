@@ -334,8 +334,8 @@ export class Stage {
       const n = this.actors.size;
       const rows = Math.ceil(n / this.perRow(n));
       const baseMin = this.tall
-        ? (n <= 5 ? 6.0 : n <= 8 ? 6.8 : n <= 12 ? 7.5 : 8.2)
-        : (n <= 5 ? 4.9 : n <= 8 ? 6.2 : n <= 12 ? 7.4 : 8.6);
+        ? (n <= 5 ? 6.8 : n <= 8 ? 7.3 : n <= 12 ? 7.8 : 8.4)
+        : (n <= 5 ? 5.9 : n <= 8 ? 6.8 : n <= 12 ? 7.6 : 8.6);
       const d = Math.max(top / (2 * TAN * 0.62), fit(halfW, baseMin)) * zoom * (1 + 0.06 * (rows - 1));
       this.goalPos.set(0, 2.5 + top * 0.24, d + 0.9);
       this.goalTarget.set(0, top * 0.42, zBack * 0.35);
