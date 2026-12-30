@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Look } from '../../shared/types';
-import { Btn, Icon, Logo, click, toggleCamera } from '../components/ui';
+import { Btn, Icon, Logo, click } from '../components/ui';
 import { faceStore } from '../lib/face';
 import { navigate } from '../lib/router';
-import { getStage, useScene } from '../lib/stage';
+import { useScene } from '../lib/stage';
 import { profileStore, useStore } from '../lib/store';
 import type { SceneSpec } from '../three/Stage';
 
@@ -18,11 +18,6 @@ export function Home() {
   const profile = useStore(profileStore);
   const face = useStore(faceStore);
   const camOn = face.state === 'on';
-  const faceLabel = face.state === 'starting' ? 'Starting camera…'
-    : !camOn ? 'Put MY face on a Guy'
-    : face.loading ? 'Loading face tracking…'
-    : face.mode === 'basic' ? 'Basic camera · Centre your face'
-    : face.tracking ? 'Your face is live!' : 'Centre your face in view';
 
   // Phones: fit the 3D crew into the free space between the title and the buttons,
   // whatever the screen (or in-app browser) height is.
@@ -70,10 +65,6 @@ export function Home() {
           <p className="tagline">LOOK CUTE. BLUFF SMART. DON'T GET CAUGHT.</p>
         </div>
         <div className="bottom col" style={{ gap: 14 }} ref={bottom}>
-          <button className="trick pe" onClick={() => { click(); getStage()?.react('me', 'spin', .83); }}>
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 1Q11 10 20 11Q11 12 10 21Q9 12 0 11Q9 10 10 1M20 14L21 18L25 19L21 20L20 24L19 20L15 19L19 18Z"/></svg>
-            Try a spin
-          </button>
           <div className="cta">
             <Btn color="pink" size="big" id="play-online" onClick={() => navigate('/play/online')}>{Icon.globe} Play Online</Btn>
             <Btn color="yellow" size="big" id="play-offline" onClick={() => navigate('/play/offline')}>{Icon.phone} Play Offline</Btn>
@@ -84,12 +75,6 @@ export function Home() {
         </div>
       </div>
       <div />
-      <div className="face-demo pe">
-        <Btn color={camOn ? 'mint' : 'purple'} id="try-face" onClick={() => void toggleCamera(!camOn && face.state !== 'starting')} aria-pressed={camOn || face.state === 'starting'}>
-          {camOn ? Icon.cam : Icon.camOff}
-          <span aria-live="polite">{faceLabel}</span>
-        </Btn>
-      </div>
       <footer className="home-legal pe" aria-label="Legal">
         <a href="/privacy" onClick={(e) => { e.preventDefault(); click(); navigate('/privacy'); }}>Privacy</a>
         <span aria-hidden="true">·</span>

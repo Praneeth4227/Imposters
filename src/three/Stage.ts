@@ -259,7 +259,7 @@ export class Stage {
     if (mode === 'home') {
       for (let i = 0; i < n; i++) {
         const side = i === 0 ? 0 : i === 1 ? -1 : 1;
-        out.push({ x: side * 1.31, y: 0, z: i ? -0.38 : 0.8, yaw: -side * .16, scale: i ? 1.02 : 1.28 });
+        out.push({ x: side * (this.tall ? 1.08 : 1.31), y: 0, z: i ? -0.38 : 0.8, yaw: -side * .16, scale: i ? 1.02 : 1.28 });
       }
       return out;
     }
@@ -297,7 +297,7 @@ export class Stage {
         const inRow = Math.min(perRow, n - row * perRow);
         const col = i - row * perRow;
         // back rows stand clearly higher (stepped podiums) so their heads and names show above the front row
-        const x = (col - (inRow - 1) / 2) * (this.tall ? 1.32 : 1.78);
+        const x = (col - (inRow - 1) / 2) * (this.tall ? 1.18 : 1.78);
         out.push({ x, y: 0.22 + row * (this.tall ? 2.25 : 2.15), z: 0.9 - row * 1.0 + (rows - 1) * 0.4, yaw: -x * 0.06, scale: 1 });
       }
     }
@@ -315,37 +315,38 @@ export class Stage {
     const zoom = (!this.tall ? this.spec.wideZoom : undefined) ?? this.spec.zoom ?? 1;
     const fit = (halfW: number, minDist: number) => Math.max(minDist, halfW / (TAN * this.aspect));
     if (mode === 'home') {
-      let d = this.tall ? fit(2.15, 7) : fit(4.0, 7.3);
+      let d = this.tall ? fit(1.62, 5.2) : fit(4.0, 7.3);
       const box = this.tall ? this.spec.box : undefined;
       if (box) {
         // the front Guy stands ~d away and is ~2.35 units tall with a hat: step back until it fits the strip
         const px = Math.max(60, (box.bottom - box.top) * this.h);
-        d = Math.max(fit(1.94, 4), (3.45 * this.h) / (2 * TAN * px));
+        d = Math.max(fit(1.52, 4.0), (2.45 * this.h) / (2 * TAN * px));
       }
-      this.goalPos.set(0, 2.25, d * zoom + 0.8);
-      this.goalTarget.set(0, 1.2, 0);
+      this.goalPos.set(0, this.tall ? 1.95 : 2.25, d * zoom + (this.tall ? 0.35 : 0.8));
+      this.goalTarget.set(0, this.tall ? 1.08 : 1.2, 0);
     } else if (mode === 'solo') {
       const d = this.tall ? fit(1.25, 4.8) : 5.0;
       this.goalPos.set(0, 1.5, d * zoom + 0.6);
       this.goalTarget.set(0, 1.12, 0.6);
     } else if (mode === 'ring') {
-      let halfW = 1.6, top = 2.2, zBack = 0;
-      for (const a of this.actors.values()) { halfW = Math.max(halfW, Math.abs(a.slot.x) + 0.85); top = Math.max(top, a.slot.y + 2.3); zBack = Math.min(zBack, a.slot.z); }
+      let halfW = 1.4, top = 2.2, zBack = 0;
+      const wPad = this.tall ? 0.62 : 0.85;
+      for (const a of this.actors.values()) { halfW = Math.max(halfW, Math.abs(a.slot.x) + wPad); top = Math.max(top, a.slot.y + 2.25); zBack = Math.min(zBack, a.slot.z); }
       const n = this.actors.size;
       const rows = Math.ceil(n / this.perRow(n));
       const baseMin = this.tall
-        ? (n <= 5 ? 6.0 : n <= 8 ? 6.8 : n <= 12 ? 7.5 : 8.2)
+        ? (n <= 5 ? 5.1 : n <= 8 ? 5.8 : n <= 12 ? 6.6 : 7.4)
         : (n <= 5 ? 4.9 : n <= 8 ? 6.2 : n <= 12 ? 7.4 : 8.6);
-      const d = Math.max(top / (2 * TAN * 0.62), fit(halfW, baseMin)) * zoom * (1 + 0.06 * (rows - 1));
-      this.goalPos.set(0, 2.5 + top * 0.24, d + 0.9);
+      const d = Math.max(top / (2 * TAN * (this.tall ? 0.72 : 0.62)), fit(halfW, baseMin)) * zoom * (1 + 0.05 * (rows - 1));
+      this.goalPos.set(0, (this.tall ? 2.1 : 2.5) + top * 0.24, d + (this.tall ? 0.35 : 0.9));
       this.goalTarget.set(0, top * 0.42, zBack * 0.35);
       const box = this.spec.box;
       if (rows > 1 && box) {
         const span = Math.max(0.24, box.bottom - box.top);
-        const pitch = this.tall ? 0.20 + (rows - 2) * 0.05 : 0.16 + (rows - 2) * 0.04;
-        const distance = Math.max(fit(halfW, baseMin * 0.92), (top + 0.25) / (2 * TAN * span)) * zoom;
+        const pitch = this.tall ? 0.18 + (rows - 2) * 0.04 : 0.16 + (rows - 2) * 0.04;
+        const distance = Math.max(fit(halfW, baseMin * 0.88), (top + 0.1) / (2 * TAN * span)) * zoom;
         this.goalTarget.set(0, top / 2, 0);
-        this.goalPos.set(0, top / 2 + distance * Math.sin(pitch), 1.3 + distance * Math.cos(pitch));
+        this.goalPos.set(0, top / 2 + distance * Math.sin(pitch), (this.tall ? 0.8 : 1.3) + distance * Math.cos(pitch));
       }
       const f = this.spec.focus ? this.actors.get(this.spec.focus) : null;
       if (f && !this.tall && n <= 5 && !this.reduced) {
@@ -684,7 +685,7 @@ export class Stage {
         const x = (this.v.x * 0.5 + 0.5) * this.w;
         const y = (-this.v.y * 0.5 + 0.5) * this.h;
         if (a.label.classList.contains('crowded')) {
-          const spacing = this.tall ? 1.32 : 1.78;
+          const spacing = this.tall ? 1.18 : 1.78;
           const depth = a.pos.distanceTo(this.camera.position);
           a.label.style.width = Math.max(this.tall ? 64 : 96, Math.floor(spacing * this.h / (2 * TAN * depth)) - 6) + 'px';
         } else if (a.label.style.width) a.label.style.width = '';
