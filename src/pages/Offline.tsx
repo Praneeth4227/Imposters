@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { colorOf, randomLook } from '../../shared/cosmetics';
 import { pickImposters, scoreRound } from '../../shared/scoring';
-import { MAX_PLAYERS, MIN_PLAYERS, type Look, type RoundResult } from '../../shared/types';
-import { WORD_CATEGORIES, cleanText, pickWord, shuffle } from '../../shared/words';
+import { MAX_PLAYERS, MIN_PLAYERS, autoImposterCount, type Look, type RoundResult } from '../../shared/types';
+import { WORD_BANK, WORD_CATEGORIES, cleanText, pickWord, shuffle } from '../../shared/words';
 import { PhasePill, RoleCard } from '../components/game';
 import { Btn, ColorDot, Icon, SoundButton, Timer, click, useCountdown } from '../components/ui';
 import { sound } from '../lib/audio';
@@ -22,13 +22,14 @@ type Step =
   | { k: 'discuss'; until: number }
   | { k: 'vote'; i: number }
   | { k: 'results' };
-interface Round { n: number; word: string; category: string; imposterId: string; order: string[]; votes: Record<string, string>; result: RoundResult | null }
+interface Round { n: number; word: string; category: string; imposterIds: string[]; order: string[]; votes: Record<string, string>; result: RoundResult | null }
 
 // words already played on this device are remembered, so games don't repeat words between sessions
 const usedWords = new Set<string>((() => { try { return JSON.parse(localStorage.getItem('ig.offline.used') ?? '[]') as string[]; } catch { return []; } })());
-let lastCategory = '';
-const timesImposter: Record<string, number> = {};
-let lastImposter = new Set<string>();
+const lastWord = [...usedWords].at(-1);
+let lastCategory = lastWord ? WORD_CATEGORIES.find(c => WORD_BANK[c].includes(lastWord)) ?? '' : '';
+const timesImposter: Record<string, number> = Object.create(null);
+let lastImposters = new Set<string>();
 let uid = 1;
 
 function loadNames(first: string): string[] {
@@ -56,6 +57,7 @@ export function Offline() {
 
   const byId = (id: string) => players.find((p) => p.id === id)!;
   const order = round?.order ?? [];
+  const imposterCount = autoImposterCount(players.length);
 
   // ------------------------------------------------------------ flow
   const startRound = () => {
@@ -80,11 +82,12 @@ export function Offline() {
       try { localStorage.setItem('ig.offline.used', JSON.stringify([...usedWords])); } catch { /* private mode */ }
     }
     // random but fair over time (keyed by name so it survives players being re-added)
-    const [impName] = pickImposters(fixed.map((p) => p.name), 1, timesImposter, lastImposter);
-    timesImposter[impName] = (timesImposter[impName] ?? 0) + 1;
-    lastImposter = new Set([impName]);
+    const picks = pickImposters(names, imposterCount, timesImposter, lastImposters);
+    for (const name of picks) timesImposter[name] = (timesImposter[name] ?? 0) + 1;
+    lastImposters = new Set(picks);
+    const imposterIds = fixed.filter(p => lastImposters.has(p.name)).map(p => p.id);
     const ord = shuffle(fixed.map((p) => p.id));
-    setRound({ n: ++roundNo.current, word: w.word, category: w.category, imposterId: fixed.find((p) => p.name === impName)!.id, order: ord, votes: {}, result: null });
+    setRound({ n: ++roundNo.current, word: w.word, category: w.category, imposterIds, order: ord, votes: {}, result: null });
     setSeen(false);
     sound.play('start');
     setStep({ k: 'pass', i: 0, next: 'reveal' });
@@ -108,44 +111,45 @@ export function Offline() {
     const votes = { ...round.votes, [order[i]]: pick };
     setPick(null);
     if (i + 1 < order.length) { setRound({ ...round, votes }); setStep({ k: 'pass', i: i + 1, next: 'vote' }); return; }
-    const result = scoreRound({ playerIds: players.map((p) => p.id), imposterId: round.imposterId, word: round.word, category: round.category, votes });
+    const result = scoreRound({ playerIds: players.map((p) => p.id), imposterIds: round.imposterIds, word: round.word, category: round.category, votes });
     setRound({ ...round, votes, result });
     const scored = players.map((p) => ({ ...p, score: p.score + (result.deltas[p.id] ?? 0) }));
     setPlayers(scored);
     // persist: device leaderboard for everyone, personal stats for player 1 (the device owner)
     const owner = players[0];
-    const ownerImp = owner.id === result.imposterId;
-    const ownerWon = ownerImp ? !result.caught : result.caught;
+    const ownerImp = result.imposterIds.includes(owner.id);
+    const won = (id: string) => result.imposterIds.includes(id) ? !result.caughtIds.includes(id) : result.caught;
     const local = { ...profileStore.get().local };
     for (const p of players) {
-      const imp = p.id === result.imposterId;
       const row = local[p.name] ?? { rounds: 0, wins: 0, points: 0, look: p.look };
-      local[p.name] = { rounds: row.rounds + 1, wins: row.wins + ((imp ? !result.caught : result.caught) ? 1 : 0), points: row.points + (result.deltas[p.id] ?? 0), look: p.look };
+      local[p.name] = { rounds: row.rounds + 1, wins: row.wins + Number(won(p.id)), points: row.points + (result.deltas[p.id] ?? 0), look: p.look };
     }
     profileStore.set({ ...profileStore.get(), local });
     recordGame({
-      at: Date.now(), mode: 'offline', word: round.word, imposter: byId(round.imposterId).name, caught: result.caught,
-      me: { role: ownerImp ? 'imposter' : 'crew', won: ownerWon, points: result.deltas[owner.id] ?? 0 }, players: players.map((p) => p.name),
-    }, !ownerImp && result.caught && votes[owner.id] === round.imposterId);
+      at: Date.now(), mode: 'offline', word: round.word, imposter: result.imposterIds.map(id => byId(id).name).join(' & '),
+      caught: result.caught, caughtCount: result.caughtIds.length, imposterCount: result.imposterIds.length,
+      me: { role: ownerImp ? 'imposter' : 'crew', won: won(owner.id), points: result.deltas[owner.id] ?? 0 }, players: players.map((p) => p.name),
+    }, !ownerImp && result.caughtIds.includes(votes[owner.id]));
     sound.play('win');
     setStep({ k: 'results' });
   };
 
   // results choreography
   useEffect(() => {
-    if (step.k !== 'results') { setPointing(false); return; }
+    if (step.k !== 'results' || !round?.result) { setPointing(false); return; }
     setPointing(true);
-    const t = setTimeout(() => { setPointing(false); getStage()?.confetti(round?.result?.caught ? undefined : round?.imposterId); }, 2600);
+    const result = round.result;
+    const escaped = result.imposterIds.find(id => !result.caughtIds.includes(id));
+    const t = setTimeout(() => { setPointing(false); getStage()?.confetti(escaped); }, 2600);
     return () => clearTimeout(t);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [step.k]);
+  }, [step.k, round?.result]);
 
   const left = useCountdown(step.k === 'discuss' ? step.until : null);
   useEffect(() => { if (step.k === 'discuss' && left === 0) openVote(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [left, step.k]);
 
   // ------------------------------------------------------------ 3D scene
   const scene = useMemo<SceneSpec>(() => {
-    const r = round?.result;
+    const r = step.k === 'results' ? round?.result : null;
     const cur = step.k === 'clues' ? order[step.i] : null;
     const actors: ActorSpec[] = players.map((p, i) => {
       let anim: Anim = 'idle';
@@ -155,16 +159,16 @@ export function Offline() {
       else if (step.k === 'clues') { anim = p.id === cur ? 'talk' : 'idle'; if (p.id === cur) { tag = 'CLUE'; tagKind = 'pink'; } }
       else if (step.k === 'discuss') anim = (['sus', 'think', 'nervous'] as const)[i % 3];
       else if (step.k === 'results' && r) {
-        const imp = p.id === r.imposterId;
-        anim = pointing && r.votes[p.id] ? 'point' : imp ? (r.caught ? 'defeat' : 'celebrate') : r.caught ? 'celebrate' : 'shock';
+        const imp = r.imposterIds.includes(p.id);
+        anim = pointing && r.votes[p.id] ? 'point' : imp ? (r.caughtIds.includes(p.id) ? 'defeat' : 'celebrate') : r.caught ? 'celebrate' : 'shock';
         if (imp) { tag = 'IMPOSTER'; tagKind = 'pink'; }
       } else anim = 'think';
       return {
-        id: p.id, look: p.look, name: step.k === 'setup' ? undefined : p.name || `Player ${i + 1}`, tag, tagKind, anim, glow: p.id === cur || (step.k === 'results' && r?.imposterId === p.id),
+        id: p.id, look: p.look, name: step.k === 'setup' ? undefined : p.name || `Player ${i + 1}`, tag, tagKind, anim, glow: p.id === cur || (step.k === 'results' && !!r?.imposterIds.includes(p.id)),
         faceTo: step.k === 'results' && pointing && r ? r.votes[p.id] ?? null : null,
       };
     });
-    return { mode: 'ring', actors, focus: cur ?? (step.k === 'results' && !pointing ? r?.imposterId : null), frame: step.k === 'results' ? { wide: [0.5, 0.27], tall: [0.5, 0.28] } : { wide: step.k === 'setup' ? [0.64, 0.42] : [0.5, 0.39], tall: [0.5, step.k === 'setup' ? 0.24 : 0.36] } };
+    return { mode: 'ring', actors, focus: cur ?? (!pointing && r?.imposterIds.length === 1 ? r.imposterId : null), frame: step.k === 'results' ? { wide: [0.5, 0.27], tall: [0.5, 0.28] } : { wide: step.k === 'setup' ? [0.64, 0.42] : [0.5, 0.39], tall: [0.5, step.k === 'setup' ? 0.24 : 0.36] } };
   }, [players, step, round, pointing, order]);
   useScene(scene);
 
@@ -197,7 +201,7 @@ export function Offline() {
         <div className="hud-top"><span className="grow" /><div className="hud-actions"><SoundButton /><button className="icon-btn" aria-label="Back" onClick={() => { click(); exit(); }}>{Icon.close}</button></div></div>
         <div className="split" style={{ paddingTop: 0 }}>
           <div className="panel glass side col">
-            <div><h2>Pass &amp; Play</h2><p className="muted">One device, {MIN_PLAYERS}–{MAX_PLAYERS} friends. No internet or camera needed.</p></div>
+            <div><h2>Pass &amp; Play</h2><p className="muted">One device, {MIN_PLAYERS}–{MAX_PLAYERS} friends. No internet needed.</p></div>
             <div className="name-rows">
               {players.map((p, i) => (
                 <div className="name-row" key={p.id}>
@@ -209,7 +213,10 @@ export function Offline() {
                 </div>
               ))}
             </div>
-            <Btn size="small" id="add-player" disabled={players.length >= MAX_PLAYERS} onClick={() => setPlayers((l) => [...l, { id: `o${uid++}`, name: `Player ${l.length + 1}`, look: randomLook(), score: 0 }])}>+ Add player</Btn>
+            <div className="row wrap" style={{ justifyContent: 'space-between' }}>
+              <span className="chip" aria-live="polite" data-testid="offline-count">{players.length} players · {imposterCount} imposter{imposterCount > 1 ? 's' : ''}</span>
+              <Btn size="small" id="add-player" disabled={players.length >= MAX_PLAYERS} onClick={() => setPlayers((l) => [...l, { id: `o${uid++}`, name: `Player ${l.length + 1}`, look: randomLook(), score: 0 }])}>+ Add player</Btn>
+            </div>
             <div className="row wrap" style={{ gap: 14 }}>
               <label className="field grow">Clue laps<div className="tabs">{[1, 2].map((n) => <button key={n} className={laps === n ? 'on' : ''} onClick={() => { click(); setLaps(n); }}>{n}</button>)}</div></label>
               <label className="field grow">Discussion<div className="tabs">{[60, 120, 180].map((n) => <button key={n} className={talk === n ? 'on' : ''} onClick={() => { click(); setTalk(n); }}>{n / 60}m</button>)}</div></label>
@@ -250,7 +257,7 @@ export function Offline() {
   }
   if (step.k === 'reveal') {
     const p = byId(order[step.i]);
-    const imp = p.id === round.imposterId;
+    const imp = round.imposterIds.includes(p.id);
     return (
       <div className="cover">
         <div className="panel">
@@ -267,7 +274,7 @@ export function Offline() {
     return (
       <div className="cover">
         <div className="panel">
-          <h2>{p.name}, who is the imposter?</h2>
+          <h2>{p.name}, who do you suspect?</h2>
           <div className="vote-grid" style={{ width: '100%' }}>
             {players.filter((x) => x.id !== p.id).map((x) => (
               <button key={x.id} className={`vote-btn${pick === x.id ? ' on' : ''}`} data-vote={x.name} onClick={() => { click(); setPick(x.id); }}><ColorDot hex={colorOf(x.look.color).hex} /><span>{x.name}</span></button>
@@ -287,7 +294,7 @@ export function Offline() {
         {top(`${p.name}'s clue`, `Say it out loud · ${round.category}${laps > 1 ? ` · lap ${step.lap}/${laps}` : ''}`)}
         <div className="dock"><div className="main panel glass col">
           <div className="order">{order.map((id, i) => <span key={id} className={`chip${i === step.i ? ' cur' : i < step.i ? ' done' : ''}`}>{i + 1}. {byId(id).name}</span>)}</div>
-          <p className="muted">Say one word that proves you know the secret — without giving it away. The imposter only knows the category.</p>
+          <p className="muted">Say one word that proves you know the secret — without giving it away. {imposterCount === 1 ? 'The imposter only knows' : 'Both imposters only know'} the category.</p>
           <Btn color="pink" size="big" block id="next-clue" onClick={() => nextClue(step)}>{step.i + 1 < order.length || step.lap < laps ? `Done — next: ${byId(order[(step.i + 1) % order.length]).name}` : 'Done — time to discuss'}</Btn>
         </div></div>
         {quitModal}
@@ -299,7 +306,7 @@ export function Offline() {
       <div className="hud">
         {top('Discuss!', 'Who is bluffing?', <Timer left={left} total={talk} />)}
         <div className="dock"><div className="main panel glass col">
-          <p className="muted">Argue, accuse, defend. When the table is ready (or the timer runs out), everyone votes in secret.</p>
+          <p className="muted">Everyone gets one secret vote. {imposterCount > 1 ? 'To win, the crew must catch both imposters. Each needs more votes than any crewmate.' : 'The crew must catch the imposter. A tie lets them escape.'}</p>
           <Btn color="pink" size="big" block id="vote-now" onClick={openVote}>Vote now</Btn>
         </div></div>
         {quitModal}
@@ -308,18 +315,25 @@ export function Offline() {
   }
 
   const r = round.result!;
+  const many = r.imposterIds.length > 1;
+  const outcome = many ? `${r.caughtIds.length} of ${r.imposterIds.length} caught` : r.caught ? 'Imposter caught!' : 'Imposter escaped!';
   const board = [...players].sort((a, b) => b.score - a.score);
   return (
     <div className="hud">
-      {top(r.caught ? 'Imposter caught!' : 'Imposter escaped!', `Round ${round.n}`)}
+      {top(outcome, `Round ${round.n}`)}
       {quitModal}
       <div className="dock"><div className="main panel glass col tall">
         <div className="result-hero">
-          <div className={`big ${r.caught ? 'crew' : 'imp'}`} data-testid="result-title">{r.caught ? 'The crew wins!' : 'The imposter wins!'}</div>
-          <p style={{ marginTop: 6 }}><b data-testid="imposter-name">{byId(r.imposterId).name}</b> was the imposter and {r.caught ? 'got caught.' : 'slipped away.'} The word was <span className="chip yellow" data-testid="result-word">{r.word}</span></p>
+          <div className={`big ${r.caught ? 'crew' : 'imp'}`} data-testid="result-title">{r.caught ? 'The crew wins!' : many ? 'The imposters win!' : 'The imposter wins!'}</div>
+          <p style={{ marginTop: 6 }}>
+            {many ? 'Imposters' : 'Imposter'} · {r.imposterIds.map((id, i) => (
+              <span key={id}>{i > 0 && ', '}<b data-testid="imposter-name">{byId(id).name}</b> ({r.caughtIds.includes(id) ? 'caught' : 'escaped'})</span>
+            ))}
+          </p>
+          <p>The word was <span className="chip yellow" data-testid="result-word">{r.word}</span></p>
         </div>
         <div className="votes-list">
-          {players.map((p) => <div key={p.id} className={r.votes[p.id] === r.imposterId ? 'hit' : ''}><b>{p.name}</b> → {r.votes[p.id] ? byId(r.votes[p.id]).name : <i>no vote</i>} {r.deltas[p.id] > 0 && <span className="delta">+{r.deltas[p.id]}</span>}</div>)}
+          {players.map((p) => <div key={p.id} className={r.imposterIds.includes(r.votes[p.id]) ? 'hit' : ''}><b>{p.name}</b> → {r.votes[p.id] ? byId(r.votes[p.id]).name : <i>no vote</i>} {r.deltas[p.id] > 0 && <span className="delta">+{r.deltas[p.id]}</span>}</div>)}
         </div>
         <div className="list">
           {board.map((p) => (
@@ -335,8 +349,8 @@ export function Offline() {
           <Btn size="small" onClick={() => {
             void shareResultCard({
               caught: r.caught,
-              headline: r.caught ? 'IMPOSTER CAUGHT!' : 'IMPOSTER ESCAPED!',
-              subline: `${byId(r.imposterId).name} was the Imposter · Round ${round.n}`,
+              headline: many ? (r.caught ? 'BOTH CAUGHT!' : 'IMPOSTERS WIN!') : outcome.toUpperCase(),
+              subline: many ? `${r.imposterIds.map(id => byId(id).name).join(' & ')} · ${outcome}` : `${byId(r.imposterId).name} was the Imposter · Round ${round.n}`,
               mode: 'Pass & Play',
               category: round.category,
               topPlayers: board.map((p) => ({ name: p.name, color: p.look.color, score: p.score })),

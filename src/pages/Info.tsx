@@ -23,11 +23,11 @@ function LegalFooter() {
 export function HowTo() {
   useScene(AMBIENT);
   const steps: [string, string][] = [
-    ['Get your secret', 'Everyone privately receives the same secret word — except one player. The imposter only learns the category and has to wing it.'],
+    ['Get your secret', 'Crewmates see the same secret word. Imposters have to bluff without it.'],
     ['Give a clue', 'Take turns giving a one-word clue. Be clear enough for your crew, vague enough that the imposter learns nothing.'],
     ['Talk it out', 'Who sounded unsure? Whose clue fits anything? Discuss, accuse, defend — and watch those faces closely.'],
-    ['Vote', 'Everyone secretly votes for who they think the imposter is. Votes are revealed all at once.'],
-    ['The reveal', 'The imposter is caught only if they alone get the most votes. A tie means they slip away!'],
+    ['Vote', 'Each player secretly votes for one suspect. Votes are revealed all at once.'],
+    ['The reveal', 'Each imposter needs more votes than any crewmate to get caught. The crew wins by catching every imposter.'],
   ];
   return (
     <div className="page scroll" style={{ animation: 'none' }}>
@@ -53,7 +53,7 @@ export function HowTo() {
           <div className="panel glass col">
             <h3>Two ways to play</h3>
             <p className="muted"><b>Online:</b> one player creates a room and shares the 5-letter code (3–15 players), or add smart <b>AI Bots</b> to play solo right away! If you join while a round is running you'll watch until the next one starts.</p>
-            <p className="muted">In <b>Pass &amp; Play</b>, 3–10 friends share one device. Pass it around, hold the button to peek at your role, then give clues out loud.</p>
+            <p className="muted">In <b>Pass &amp; Play</b>, 3–10 friends share one device. Groups of 3–5 get one imposter and groups of 6–10 get two. Pass it around, hold the button to peek at your role, then give clues out loud.</p>
             <div className="row wrap"><Btn color="pink" onClick={() => navigate('/play/online')}>Play Online</Btn><Btn color="yellow" onClick={() => navigate('/play/offline')}>Pass &amp; Play</Btn></div>
           </div>
           <div className="panel glass col">
@@ -184,7 +184,7 @@ export function ProfilePage() {
                 {p.history.slice(0, 8).map((g, i) => (
                   <div className="li" key={i}>
                     <span className={`chip ${g.me ? (g.me.won ? 'mint' : 'pink') : ''}`}>{g.me ? (g.me.won ? 'Won' : 'Lost') : 'Hosted'}</span>
-                    <span className="grow"><b>{g.word}</b><div className="muted" style={{ fontSize: 12 }}>{g.mode === 'offline' ? 'Pass & Play' : 'Online'} · {g.imposter} was the imposter and {g.caught ? 'got caught' : 'escaped'}</div></span>
+                    <span className="grow"><b>{g.word}</b><div className="muted" style={{ fontSize: 12 }}>{g.mode === 'offline' ? 'Pass & Play' : 'Online'} · {g.imposter} · {g.imposterCount && g.imposterCount > 1 ? `${g.caughtCount} of ${g.imposterCount} imposters caught` : g.caught ? 'Imposter caught' : 'Imposter escaped'}</div></span>
                     {g.me && <span className="pts">+{g.me.points}</span>}
                   </div>
                 ))}

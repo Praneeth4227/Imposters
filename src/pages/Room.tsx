@@ -102,6 +102,7 @@ export function Room({ code }: { code: string }) {
           const name = (id: string) => s.players.find((x) => x.id === id)?.name ?? known.current[id]?.name ?? 'Someone';
           recordGame({
             at: Date.now(), mode: 'online', word: r.word, imposter: r.imposterIds.map(name).join(' & '), caught: r.caught,
+            imposterCount: r.imposterIds.length, caughtCount: r.caughtIds.length,
             me: { role: iAmImp ? 'imposter' : 'crew', won, points: r.deltas[me] ?? 0 }, players: Object.keys(r.deltas).map(name),
           }, !iAmImp && r.caughtIds.includes(r.votes[me]));
         }

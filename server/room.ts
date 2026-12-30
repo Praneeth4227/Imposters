@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { randomLook, sanitizeLook } from '../shared/cosmetics.ts';
 import { pickImposters, scoreRound } from '../shared/scoring.ts';
 import {
-  DEFAULT_SETTINGS, MAX_ONLINE_PLAYERS, MIN_PLAYERS, REVEAL_SECS, maxImposters,
+  DEFAULT_SETTINGS, MAX_ONLINE_PLAYERS, MIN_PLAYERS, REVEAL_SECS, autoImposterCount, maxImposters,
   type ChatLine, type ClientMsg, type ReportCode, type Clue, type Look, type Phase, type PublicState, type RoomSettings, type RoundResult, type ServerMsg,
 } from '../shared/types.ts';
 import { WORD_BANK, cleanText, clueGivesAwayWord, hintFor, pickWord, shuffle } from '../shared/words.ts';
@@ -259,7 +259,7 @@ export class Room {
   private syncDefaultImposters() {
     if (!this.settings.autoImposters || (this.phase !== 'lobby' && this.phase !== 'results')) return;
     const n = this.members.filter(p => p.connected).length;
-    const imposters = n >= 11 ? 3 : n >= 6 ? 2 : 1;
+    const imposters = autoImposterCount(n);
     if (this.settings.imposters !== imposters) this.settings = { ...this.settings, imposters };
   }
 

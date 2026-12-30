@@ -33,6 +33,8 @@ export interface RoomSettings {
 export const DEFAULT_SETTINGS: RoomSettings = { imposters: 1, autoImposters: true, clueRounds: 2, turnSecs: 30, discussSecs: 60, voteSecs: 45, hints: 1 };
 /** The host chooses freely; the only cap is the number of players actually in the game. */
 export const maxImposters = (players: number) => Math.max(1, players);
+/** Automatic role distribution shared by online and Pass & Play. */
+export const autoImposterCount = (players: number) => players >= 11 ? 3 : players >= 6 ? 2 : 1;
 export const MIN_PLAYERS = 3;
 export const MAX_PLAYERS = 10;
 export const MAX_ONLINE_PLAYERS = 15;
@@ -63,7 +65,7 @@ export interface RoundResult {
   imposterIds: string[];
   /** the imposters who were voted out */
   caughtIds: string[];
-  /** first imposter (kept for the one-imposter offline mode) */
+  /** first imposter for the single-character camera shot */
   imposterId: string;
   word: string;
   category: string;

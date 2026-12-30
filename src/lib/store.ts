@@ -37,6 +37,8 @@ export interface GameRecord {
   mode: 'online' | 'offline';
   word: string;
   imposter: string;
+  imposterCount?: number;
+  caughtCount?: number;
   caught: boolean;
   /** what happened to this device's player: null when they only hosted an offline game */
   me: { role: 'crew' | 'imposter'; won: boolean; points: number } | null;
@@ -70,7 +72,7 @@ export function recordGame(rec: GameRecord, caughtImposter = false) {
       stats.rounds++;
       stats.points += rec.me.points;
       if (rec.me.won) stats.wins++; else stats.losses++;
-      if (rec.me.role === 'imposter') { stats.imposterRounds++; if (!rec.caught) stats.escapes++; }
+      if (rec.me.role === 'imposter') { stats.imposterRounds++; if (rec.me.won) stats.escapes++; }
       else if (caughtImposter) stats.catches++;
     }
     return { ...p, stats, history: [rec, ...p.history].slice(0, 30) };

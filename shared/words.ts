@@ -183,8 +183,8 @@ export const WORD_CATEGORIES = Object.keys(WORD_BANK);
 export const hintFor = (word: string) => WORD_HINTS[word] ?? '';
 
 /**
- * Picks a fresh secret word: no word repeats until the whole list has been used, a category is
- * chosen first (so big categories don't dominate), and never the same category as last game.
+ * In All categories, alternate categories and use every word before starting a new cycle.
+ * A fixed category instead cycles through just its own words.
  */
 export function pickWord(used: Set<string>, rand: () => number = Math.random, avoidCategory = '', onlyCategory = ''): { category: string; word: string } {
   if (onlyCategory && onlyCategory !== 'All' && WORD_BANK[onlyCategory]?.length) {
@@ -195,17 +195,34 @@ export function pickWord(used: Set<string>, rand: () => number = Math.random, av
     used.add(word);
     return { category: onlyCategory, word };
   }
-  const all: { category: string; word: string }[] = [];
-  for (const [category, words] of Object.entries(WORD_BANK)) for (const word of words) all.push({ category, word });
-  let pool = all.filter((w) => !used.has(w.word));
-  if (!pool.length) { used.clear(); pool = all; }
-  const cats = [...new Set(pool.map((w) => w.category))];
-  const okCats = cats.length > 1 ? cats.filter((c) => c !== avoidCategory) : cats;
-  const category = okCats[Math.floor(rand() * okCats.length)];
-  const inCat = pool.filter((w) => w.category === category);
-  const pick = inCat[Math.floor(rand() * inCat.length)];
-  used.add(pick.word);
-  return pick;
+  const remaining = WORD_CATEGORIES.map(category => ({
+    category, words: WORD_BANK[category].filter(word => !used.has(word)),
+  }));
+  const total = remaining.reduce((sum, group) => sum + group.words.length, 0);
+  if (!total) {
+    used.clear();
+    return pickWord(used, rand, avoidCategory);
+  }
+
+  const eligible = remaining.filter(g => g.words.length && g.category !== avoidCategory);
+  if (!eligible.length) {
+    // A legacy save or switching from a fixed category may leave ONLY the previous
+    // category. Reuse the oldest other word as a separator without losing the tail.
+    for (const word of used) {
+      const category = WORD_CATEGORIES.find(c => c !== avoidCategory && WORD_BANK[c].includes(word));
+      if (!category) continue;
+      used.delete(word);
+      used.add(word);
+      return { category, word };
+    }
+    throw new Error('At least two word categories are required');
+  }
+  // If a category holds over half the remaining words, choose it now. Otherwise
+  // we would run out of other categories to separate its last two words.
+  const group = eligible.find(g => g.words.length * 2 > total) ?? eligible[Math.floor(rand() * eligible.length)];
+  const word = group.words[Math.floor(rand() * group.words.length)];
+  used.add(word);
+  return { category: group.category, word };
 }
 
 const norm = (s: string) => s.toLowerCase().normalize('NFD').replace(/[^a-z0-9]/g, '');
