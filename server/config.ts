@@ -101,7 +101,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
     databaseUrl: env.DATABASE_URL ?? '',
     databaseSsl: env.DATABASE_SSL ?? '',
     // Render sets RENDER_GIT_COMMIT on every deploy
-    release: (env.RELEASE ?? env.RENDER_GIT_COMMIT ?? '').slice(0, 12),
+    release: (env.RELEASE ?? env.RENDER_GIT_COMMIT ?? env.RAILWAY_GIT_COMMIT_SHA ?? '').slice(0, 12),
     matchmaking: {
       enabled: flag(env.MATCHMAKING_ENABLED),
       roomSize: Math.min(15, Math.max(2, num(env.MATCHMAKING_ROOM_SIZE, 4))),

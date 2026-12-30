@@ -76,6 +76,7 @@ function isGibberishClue(cl: string): boolean {
   return false;
 }
 export function hasProfanity(text: string): boolean {
+  const words = text.toLowerCase().match(/[a-z]+/g) ?? [];
   return words.some((w) => PROFANITY.has(w) || [...PROFANITY].some((p) => p.length >= 4 && w.includes(p)));
 }
 
@@ -163,7 +164,7 @@ const DOMAIN_BLOCKLIST: Record<string, Set<string>> = {
 /** Lightweight English stemmer to catch plurals and derivational variants (cook/cookery, festivity/festino, hungry/hungrier). */
 export function stemWord(raw: string): string {
   let w = raw.toLowerCase().replace(/[^a-z]/g, '');
-  for (const suf of ['keepers', 'keeper', 'ings', 'ing', 'ers', 'ies', 'ied', 'ier', 'iest', 'ity', 'ery', 'ino', 'ed', 'es', 'er', 'ly', 's', 'y']) {
+  for (const suf of ['keepers', 'keeper', 'ings', 'ing', 'ers', 'ies', 'ied', 'ier', 'iest', 'ivity', 'ity', 'ery', 'ino', 'ed', 'es', 'er', 'ly', 's', 'y']) {
     if (w.length > suf.length + 2 && w.endsWith(suf)) {
       w = w.slice(0, -suf.length);
       break;

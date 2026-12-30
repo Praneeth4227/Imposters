@@ -96,6 +96,10 @@ await A.waitForTimeout(300);
 await shot(A, '01-mic-check');
 await A.getByRole('button', { name: 'Close' }).click();
 log('mic check: microphone on, level meter shown, test word heard');
+// Closing the mic check restores the previous mic state. Opt into voice explicitly.
+await A.waitForSelector('#mic[aria-pressed="false"]');
+await A.click('#mic');
+await A.waitForSelector('#mic[aria-pressed="true"]');
 // voice chat: Ava's microphone reaches Ben as a live audio track
 await B.waitForFunction(() => [...document.querySelectorAll('audio')].some((a) => a.srcObject?.getAudioTracks()[0]?.readyState === 'live'), null, { timeout: 30000 });
 const rx = await B.evaluate(async () => { await new Promise((r) => setTimeout(r, 1500)); return [...document.querySelectorAll('audio')].filter((a) => !a.paused && a.srcObject?.getAudioTracks()[0] && !a.srcObject.getAudioTracks()[0].muted).length; });

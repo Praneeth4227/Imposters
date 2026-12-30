@@ -273,7 +273,12 @@ export function PrivacyPage() {
         </div>
         <div className="panel glass col">
           <h3>Local Storage &amp; Game Rooms</h3>
-          <p className="muted">Your display name, character look, settings, and offline stats are stored locally in your browser (<code>localStorage</code>). Online room state is temporary and cleared when a room empties. Moderation reports include the reported player’s name, room code, and reason to keep public rooms safe.</p>
+          <p className="muted">Your display name, character look, settings, and offline stats are stored locally in your browser (<code>localStorage</code>). Online room state is temporary and cleared when a room empties. If you report someone, we store the room code, time, both players’ display names and room identifiers, the reason, any note you add and up to five recent chat messages from the reported player. The default report retention period is 30 days.</p>
+        </div>
+        <div className="panel glass col">
+          <h3>AI bots and game activity</h3>
+          <p className="muted">In games with bots, word associations can come from Datamuse. When enabled, Google Gemini or Groq can receive game words, player names, clues and recent chat to generate bot responses. Avoid sharing personal details in names, clues and chat.</p>
+          <p className="muted">We use Vercel Analytics for site traffic. For online games we count starts, finishes, seats occupied by people and bots, and total playing time by day and game mode. These game totals contain no player names, messages or device identifiers.</p>
         </div>
         <div className="panel glass col">
           <h3>Age &amp; Contact</h3>

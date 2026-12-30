@@ -500,6 +500,7 @@ function RulesSheet({ s, isHost, onClose }: { s: PublicState; isHost: boolean; o
   return (
     <Modal label="Game rules" onClose={onClose} testid="rules-sheet">
       <div className="row"><h3 className="grow">{canEdit ? 'Game rules' : 'How this room plays'}</h3><button className="icon-btn small" aria-label="Close" onClick={onClose}>{Icon.close}</button></div>
+      <RulesSummary s={s} />
       <div className="explain">
         <p><b>A game</b> = one secret word. Everyone gets it except the imposter(s).</p>
         <p><b>A round</b> = everyone says ONE word about it, in turn round the circle.</p>
@@ -579,7 +580,7 @@ function LobbyPanel({ s, me, isHost, onMicCheck, onRules }: { s: PublicState; me
           {isHost && <Btn size="small" color="yellow" id="add-bot" disabled={s.players.length >= MAX_ONLINE_PLAYERS} onClick={() => {
             if (!s.players.some((p) => p.isBot)) toast('🤖 AI Bots added — they think, bluff, chat & vote!');
             net.send({ t: 'addBot' });
-          }}>{s.players.length >= MAX_ONLINE_PLAYERS ? 'Room full' : '+ Add AI Bot'}</Btn>}
+          }}>{s.players.length >= MAX_ONLINE_PLAYERS ? (s.players.some(p => p.isBot) ? 'Friends can replace bots' : 'Room full') : '+ Add AI Bot'}</Btn>}
           {isHost && s.players.some((p) => p.isBot) && (
             <Btn size="small" onClick={() => {
               const bots = s.players.filter((p) => p.isBot);

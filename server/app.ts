@@ -38,7 +38,7 @@ export interface GameServer {
  * `server/index.ts` starts it; the integration tests start their own instances.
  */
 /** `reportStore` replaces the file store: PostgreSQL (server/index.ts sets it up when DATABASE_URL is set), or a test store. */
-export function createGameServer(config: ServerConfig = loadConfig(), deps: { reportStore?: ReportStore } = {}): GameServer {
+export function createGameServer(config: ServerConfig = loadConfig(), deps: { reportStore?: ReportStore; activity?: import('./activity.ts').Activity } = {}): GameServer {
   const cfg = config;
   const L = cfg.limits;
   const DIST = resolve(cfg.staticDir);
@@ -110,7 +110,7 @@ export function createGameServer(config: ServerConfig = loadConfig(), deps: { re
         if (!cfg.matchmaking.enabled) return json(res, 200, { enabled: false, rooms: [] });
         const list: PublicRoomInfo[] = [];
         for (const r of rooms.values()) {
-          if (!r.listed) continue;
+          if (!r.listed || !r.canJoin) continue;
           const here = r.members.filter((m) => m.connected);
           if (!here.length) continue;
           const host = r.members.find((m) => m.id === r.hostId) ?? here[0];
@@ -184,7 +184,9 @@ export function createGameServer(config: ServerConfig = loadConfig(), deps: { re
     const r = new Room(newCode(), {
       onEmpty: (x) => { rooms.delete(x.code); matchmaker.roomClosed(x); },
       onDropped: (x) => { if (x.isPublic) matchmaker.stats.publicDropped++; },
+      onStart: (x, players) => deps.activity?.start(x, players),
       onResult: (x, result, members) => {
+        deps.activity?.finish(x);
         if (x.isPublic) matchmaker.stats.publicGamesCompleted++; else matchmaker.stats.privateGamesCompleted++;
         if (cfg.leaderboardEnabled) leaderboard.record(result, members, `${roomSerial.get(x)}:${x.round}`);
       },
@@ -313,7 +315,7 @@ export function createGameServer(config: ServerConfig = loadConfig(), deps: { re
           if (msg.listed && !cfg.matchmaking.enabled) return refuse('mm-off', 'Public rooms are unavailable.');
           if (msg.listed && msg.autoJoin) {
             if (!joins.take(ip)) return refuse('limit', 'Too many join attempts. Please try again later.');
-            const open = [...rooms.values()].find(r => r.listed && r.phase === 'lobby' && r.members.length < MAX_ONLINE_PLAYERS && r.members.some(m => m.connected));
+            const open = [...rooms.values()].find(r => r.listed && r.phase === 'lobby' && r.canJoin && r.members.some(m => m.connected && !m.isBot));
             if (open) { seat(open); return; }
           }
           if (!creates.take(ip)) return refuse('limit', 'Too many new rooms from your network. Please wait a few minutes.');
@@ -326,7 +328,7 @@ export function createGameServer(config: ServerConfig = loadConfig(), deps: { re
           if (msg.bots && msg.bots > 0) {
             const count = Math.min(10, msg.bots);
             setTimeout(() => {
-              if (!r.closed && r.phase === 'lobby' && r.members[0]) {
+              if (rooms.get(r.code) === r && r.phase === 'lobby' && r.members[0]) {
                 for (let i = 0; i < count; i++) r.handle(r.members[0], { t: 'addBot' });
               }
             }, 0);

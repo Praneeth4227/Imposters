@@ -15,7 +15,7 @@ import { PgReports, assignReport, closeReport } from './reports-pg.ts';
 
 const cfg = loadConfig();
 const [cmd, ...args] = process.argv.slice(2);
-const usage = () => { console.error('usage: db migrate | list [--all] [--limit N] | assign <id> "<moderator>" | close <id> actioned|dismissed ["note"] | prune'); process.exit(2); };
+const usage = () => { console.error('usage: db migrate | activity | list [--all] [--limit N] | assign <id> "<moderator>" | close <id> actioned|dismissed ["note"] | prune'); process.exit(2); };
 if (!cfg.databaseUrl) { console.error('DATABASE_URL is not set.'); process.exit(2); }
 if (!cmd) usage();
 
@@ -24,6 +24,8 @@ try {
   if (cmd === 'migrate') {
     const applied = await migrate(pool);
     console.log(applied.length ? `applied: ${applied.join(', ')}` : 'schema up to date');
+  } else if (cmd === 'activity') {
+    console.table((await pool.query('SELECT * FROM daily_game_activity ORDER BY day DESC, mode LIMIT 90')).rows);
   } else if (cmd === 'list') {
     const all = args.includes('--all');
     const li = args.indexOf('--limit');

@@ -35,6 +35,7 @@ export interface Member {
 
 export interface RoomHooks {
   onEmpty: (room: Room) => void;
+  onStart?: (room: Room, players: Member[]) => void;
   onResult: (room: Room, result: RoundResult, members: Member[]) => void;
   /** a disconnected player's seat was given up after the grace period (metrics) */
   onDropped?: (room: Room) => void;
@@ -131,6 +132,11 @@ export class Room {
 
   // ---------------------------------------------------------------- membership
 
+  get canJoin(): boolean {
+    return this.members.length < MAX_ONLINE_PLAYERS ||
+      (this.phase === 'lobby' && this.members.some(m => m.isBot));
+  }
+
   join(input: { token: string; profile: string; name: string; look: unknown }, send: Send, close: Close | null = null): Member | { error: string; msg: string } {
     if (this.banned.has(`t:${input.token}`) || (input.profile && this.banned.has(`p:${input.profile}`))) {
       return { error: 'removed', msg: 'The host removed you from this room.' };
@@ -151,7 +157,14 @@ export class Room {
       this.broadcast();
       return existing;
     }
-    if (this.members.length >= MAX_ONLINE_PLAYERS) return { error: 'full', msg: `This room is full (${MAX_ONLINE_PLAYERS}/${MAX_ONLINE_PLAYERS} players).` };
+    if (!this.canJoin) return { error: 'full', msg: `This room is full (${MAX_ONLINE_PLAYERS}/${MAX_ONLINE_PLAYERS} players).` };
+    // Only a new human in a full lobby takes a bot seat. Keep rejoining players
+    // and active games untouched. Broadcast the final roster once.
+    if (this.members.length >= MAX_ONLINE_PLAYERS) {
+      const bot = [...this.members].reverse().find(p => p.isBot)!;
+      this.members.splice(this.members.indexOf(bot), 1);
+      bot.connected = false;
+    }
     let name = cleanText(input.name, 14) || 'Guy';
     const taken = (n: string) => this.members.some((m) => m.name.toLowerCase() === n.toLowerCase());
     for (let i = 2; taken(name); i++) name = `${name.replace(/ \d+$/, '').slice(0, 12)} ${i}`;
@@ -604,6 +617,7 @@ export class Room {
     this.result = null;
     this.notice = null;
     this.round++;
+    this.hooks.onStart?.(this, players);
     this.phase = 'reveal';
     this.arm(REVEAL_SECS * 1000, () => this.beginClues());
     for (const p of players) {
@@ -675,7 +689,7 @@ export class Room {
           this.submitClue(current.id, safeClue, false);
         });
       });
-    });
+    }
     this.broadcast();
   }
 

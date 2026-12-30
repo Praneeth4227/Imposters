@@ -5,7 +5,10 @@ import { PgReports } from './reports-pg.ts';
 import { startCloudflareTurn } from './turn.ts';
 import type { ReportStore } from './reports.ts';
 
+import { Activity } from './activity.ts';
+
 const config = loadConfig();
+let activity: Activity | undefined;
 
 let reportStore: ReportStore | undefined;
 if (config.databaseUrl) {
@@ -19,12 +22,13 @@ if (config.databaseUrl) {
     console.error('database migration failed:', (e as Error).message);
     process.exit(1);
   }
+  if (process.env.GAME_ACTIVITY !== '0') activity = new Activity(pool);
   reportStore = new PgReports(pool, config.reports.retentionDays);
 } else {
   console.warn('DATABASE_URL is not set: reports go to a local file, which free hosts wipe on redeploy. Set it before public rooms (see OPERATIONS.md).');
 }
 
-const game = createGameServer(config, { reportStore });
+const game = createGameServer(config, { reportStore, activity });
 startCloudflareTurn(config.turn.cloudflare);
 game.http.on('error', (e: NodeJS.ErrnoException) => {
   if (e.code === 'EADDRINUSE') {

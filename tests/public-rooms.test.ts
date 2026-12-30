@@ -75,3 +75,20 @@ test('with public play off, public creation is rejected and private creation sti
   assert.equal(l.enabled, false);
   assert.deepEqual(l.rooms, []);
 });
+
+test('public autojoin fills free seats before replacing bots, then hides a full human lobby', async () => {
+  const port = await server({ MATCHMAKING_ENABLED: '1', MAX_CONNECTIONS_PER_IP: '30' });
+  const host = await client(port, 'Host').hello('create', { listed: true, bots: 2 });
+  assert.equal(host.t, 'welcome');
+  for (let i = 0; i < 14; i++) {
+    const guest = await client(port, 'Guest' + i).hello('create', { listed: true, autoJoin: true });
+    assert.equal(guest.t, 'welcome');
+    assert.equal(guest.code, host.code);
+    const rooms = (await list(port)).rooms;
+    if (i === 13) assert.equal(rooms.length, 0);
+    else {
+      assert.equal(rooms[0].players, Math.min(15, i + 4));
+      assert.equal(rooms[0].bots, i === 12 ? 1 : 2);
+    }
+  }
+});

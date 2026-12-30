@@ -289,3 +289,29 @@ LiveKit or mediasoup) instead of the mesh, or a lower camera limit per room.
 - TURN in production, and the 15-player real-device test above.
 - A capacity run on staging at 100–1,000 players, and room routing if a single process falls short.
 - Public matchmaking (deliberately not built yet).
+
+## Launch activity totals
+
+When DATABASE_URL is set, migration 002 creates daily_game_activity. Run
+`npm run db -- activity` after building to read the 90 latest daily mode rows,
+or query that table directly from your private PostgreSQL console. Access requires
+database credentials. There is no public analytics endpoint.
+
+- Each online secret-word game counts once when the roles are dealt. A rematch
+  counts again. The UTC start day also gets the completion and elapsed seconds.
+- Public games, private multiplayer games and private solo games with bots are
+  separate. Human and bot seat totals are measured at the start. Human seats
+  measure participation, not unique players or retention. They include testers.
+- Divide completed_seconds by completed for mean finished-game duration.
+  A game abandoned before scoring has a start but no completion. Offline
+  pass-the-phone games stay on the device.
+- Set GAME_ACTIVITY=0 in staging or when running synthetic games. Counts are
+  best effort during outages. A failed write logs a warning without blocking play.
+  Keep production and staging databases separate.
+
+Before the rollout, verify the Railway plan, back up PostgreSQL, test the new
+version on staging and confirm the health response has the expected release
+and PostgreSQL report store. Recheck a private game after a cold start. Keep
+one server replica while rooms are in memory. A restart clears active rooms.
+The migration adds a table and leaves moderation data alone. An older release
+can ignore the additional table on rollback.

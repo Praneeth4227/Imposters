@@ -42,7 +42,7 @@ before(async () => {
     url = `postgres://ig:ig-test@127.0.0.1:${port}/ig_test`;
   }
   pool = createPool(url);
-  await pool.query('DROP TABLE IF EXISTS reports; DROP TABLE IF EXISTS schema_migrations');
+  await pool.query('DROP TABLE IF EXISTS daily_game_activity; DROP TABLE IF EXISTS reports; DROP TABLE IF EXISTS schema_migrations');
 });
 after(async () => {
   for (const f of cleanup.reverse()) await f();
@@ -116,7 +116,7 @@ function get(port: number, path: string, auth?: string) {
 // ---------------------------------------------------------------- tests
 test('migration: creates the schema with the uniqueness constraint, and is repeatable', async () => {
   const first = await migrate(pool);
-  assert.deepEqual(first, ['001_reports.sql']);
+  assert.deepEqual(first, ['001_reports.sql', '002_activity.sql']);
   assert.deepEqual(await migrate(pool), [], 'a second run applies nothing');
   const c = await pool.query(`SELECT pg_get_constraintdef(oid) AS def FROM pg_constraint WHERE conname = 'reports_submission_unique'`);
   assert.match(c.rows[0].def, /UNIQUE \(room_instance, reporter_seat, request_id\)/);
@@ -235,4 +235,18 @@ test('moderator access: /api/reports needs the token; reports survive a server r
   assert.equal(found[0].review?.status, 'open');
   const health = JSON.parse((await get(s2.port, '/api/health')).body);
   assert.equal(health.reportStore, 'postgres');
+});
+
+test('activity counts concurrent games and separates solo bots from human seats', async () => {
+  const { Activity } = await import('../server/activity.ts');
+  const tracker = new Activity(pool);
+  const a = {isPublic:false}, b = {isPublic:false}, c = {isPublic:true};
+  const seats = [{}, {isBot:true}, {isBot:true}];
+  await Promise.all([tracker.start(a, seats), tracker.start(b, seats), tracker.start(c, [{},{},{}])]);
+  await Promise.all([tracker.finish(a), tracker.finish(a), tracker.finish(c)]);
+  const { rows } = await pool.query('SELECT mode, started, completed, human_seats, bot_seats FROM daily_game_activity ORDER BY mode');
+  assert.deepEqual(rows, [
+    {mode:'public',started:'1',completed:'1',human_seats:'3',bot_seats:'0'},
+    {mode:'solo',started:'2',completed:'1',human_seats:'2',bot_seats:'4'},
+  ]);
 });

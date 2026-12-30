@@ -428,3 +428,31 @@ test('8-player AI Bot room closes cleanly when last human leaves and clears chat
   t.room.handle(t.members[0], { t: 'leave' });
   assert.ok(emptied, 'room closes when all humans leave');
 });
+
+test('full lobby swaps a bot for a new player only, never on reconnect or during a game', () => {
+  const t = setup(13);
+  const { room, members } = t;
+  const guest = (name: string) => room.join({ name, token: name, profile: '', look: {} }, () => {});
+  for (let i = 0; i < 2; i++) room.handle(members[0], { t: 'addBot' });
+  assert.equal(room.canJoin, true);
+  assert.equal(guest(members[1].token), members[1]);
+  assert.equal(room.members.filter(m => m.isBot).length, 2);
+  const added = guest('late');
+  assert.ok('id' in added);
+  assert.equal(room.members.length, 15);
+  assert.equal(room.members.filter(m => m.isBot).length, 1);
+  room.handle(added, { t: 'ready', v: true });
+  t.start();
+  assert.equal(room.phase, 'reveal');
+  assert.equal(room.canJoin, false);
+  assert.ok('error' in guest('another'));
+  assert.equal(room.members.filter(m => m.isBot).length, 1);
+  for (const m of [...room.members]) if (!m.isBot) room.handle(m, { t: "leave" });
+});
+
+test('a full human lobby refuses extra guests', () => {
+  const { room } = setup(15);
+  assert.equal(room.canJoin, false);
+  assert.ok('error' in room.join({ token: 'extra', profile: '', name: 'Extra', look: {} }, () => {}));
+  assert.equal(room.members.length, 15);
+});

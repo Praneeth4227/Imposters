@@ -160,7 +160,7 @@ export function Offline() {
         if (imp) { tag = 'IMPOSTER'; tagKind = 'pink'; }
       } else anim = 'think';
       return {
-        id: p.id, look: p.look, name: p.name || `Player ${i + 1}`, tag, tagKind, anim, glow: p.id === cur || (step.k === 'results' && r?.imposterId === p.id),
+        id: p.id, look: p.look, name: step.k === 'setup' ? undefined : p.name || `Player ${i + 1}`, tag, tagKind, anim, glow: p.id === cur || (step.k === 'results' && r?.imposterId === p.id),
         faceTo: step.k === 'results' && pointing && r ? r.votes[p.id] ?? null : null,
       };
     });
