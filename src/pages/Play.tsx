@@ -147,7 +147,7 @@ export function OnlineSetup() {
         </div>
         {profile.name.length >= 14 && <small className="muted" style={{ fontSize: 11 }}>Max 14 characters</small>}</>}
         {tab === 'home' && <>
-          {playNow && <Btn color="mint" size="big" block id="play-now" disabled={busy || !nameOk} onClick={() => { setRooms(null); setFailed(false); switchTab('public'); }}>Play Now</Btn>}
+          {playNow && <Btn color="mint" size="big" block id="play-now" disabled={busy || !nameOk} onClick={() => { setRooms(null); setFailed(false); switchTab('public'); }}>Join a Public Room</Btn>}
           <div className="online-actions">
             <Btn color="pink" id="go" disabled={busy || !nameOk} onClick={() => switchTab('create')}>Create room</Btn>
             <Btn id="tab-join" disabled={busy} onClick={() => switchTab('join')}>Join with code</Btn>
@@ -186,7 +186,7 @@ export function OnlineSetup() {
           {playNow && (
             <div className="col" style={{ gap: 4 }}>
               <Btn color="blue" id="vis-public" block disabled={busy || !nameOk} onClick={() => enter('create', true)}>🌐 Public room</Btn>
-              <small className="muted" style={{ textAlign: 'center' }}>Listed in Play Now so anyone can join.</small>
+              <small className="muted" style={{ textAlign: 'center' }}>Anyone can find and join this room from the public room list.</small>
             </div>
           )}
         </div>}

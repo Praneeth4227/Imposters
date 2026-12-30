@@ -302,8 +302,8 @@ export function createGameServer(config: ServerConfig = loadConfig(), deps: { re
           const entry: QueueEntry = { token: msg.token, profile: cleanText(msg.profile, 128), name: msg.name, look: msg.look, send, assign: (r) => seat(r) };
           queued = entry;
           const res = matchmaker.enqueue(entry);
-          if (res.kind === 'disabled') { queued = null; return refuse('mm-off', "Play Now isn't open yet. Create a room or join one with a code."); }
-          if (res.kind === 'full') { queued = null; return refuse('mm-full', 'Play Now is full right now. Please try again in a few minutes, or create a room and invite friends.'); }
+          if (res.kind === 'disabled') { queued = null; return refuse('mm-off', "Public matchmaking isn't open yet. Create a room or join one with a code."); }
+          if (res.kind === 'full') { queued = null; return refuse('mm-full', 'Public matchmaking is full right now. Please try again in a few minutes, or create a room and invite friends.'); }
           if (res.kind === 'seated') { queued = null; seat(res.room); return; }
           // waiting: keep this connection open without the join timeout
           markAuthed();
