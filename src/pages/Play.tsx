@@ -91,7 +91,8 @@ export function OnlineSetup() {
         const data = await response.json();
         if (!data.enabled || !Array.isArray(data.rooms)) throw Error();
         if (!controller.signal.aborted) {
-          setRooms(data.rooms.filter((r: PublicRoomInfo) => r.status === 'lobby' && r.players < r.max));
+          // The server decides which rooms accept players, including mid-game arrivals and replaceable bots.
+          setRooms(data.rooms);
           setFailed(false);
         }
       } catch {
@@ -169,6 +170,7 @@ export function OnlineSetup() {
                 <RoomGuy color={colorOf(room.color).hex} />
                 <div className="room-host">
                   <strong>{room.host}’s room</strong>
+                  <span className="room-status" data-status={room.status}>{room.status === 'playing' ? 'In game · Play next' : 'In lobby'}</span>
                   <span>{room.players}/{room.max} players{room.bots ? ` · 🤖 ${room.bots} AI Bot${room.bots === 1 ? '' : 's'}` : ''}</span>
                   <div className="seat-meter" aria-hidden="true"><i style={{width: 100 * room.players / room.max + '%'}} /></div>
                 </div>

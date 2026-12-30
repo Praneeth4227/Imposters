@@ -644,6 +644,11 @@ body:has(.verdict) .tag .bubble { background:#ffdc45; font-size:clamp(13px,1.5vw
 .room-host { flex: 1; min-width: 0; line-height: 1.25; }
 .room-host strong,.room-empty strong { font: 18px var(--display); display: block; overflow-wrap: anywhere; }
 .room-host span, .room-empty > span { color: var(--ink-soft); font-size: 13px; font-weight: 850; }
+.room-host .room-status {
+  display: block; width: fit-content; margin: 3px 0; padding: 2px 7px; border-radius: 10px;
+  background: #ccf8e7; color: var(--ink); font-size: 12px; font-weight: 900;
+}
+.room-host .room-status[data-status="playing"] { background: #ffedab; }
 .seat-meter { margin-top: 5px; max-width: 120px; height: 6px; border-radius: 6px; background: #e9e0fe; }
 .seat-meter i { display: block; height: 100%; background: var(--purple); border-radius: inherit; }
 .room-guy {
