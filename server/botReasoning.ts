@@ -63,6 +63,39 @@ function related(text: string) {
   return reverse.get(clue) ?? reverse.get(clue.replace(/s$/, '')) ?? reverse.get(clue + 's');
 }
 
+// For long tables, follow a clue one more step. For example a word about
+// the beach can lead from "waves" to surfing. Prefer connections supported
+// by several different ideas. Only built-in topics enter this cache.
+const extended = new Map<string, string[]>();
+export function widerIdeas(topic: string | null): string[] {
+  const known = topic && topics.get(key(topic));
+  if (!known) return [];
+  const cached = extended.get(known.word);
+  if (cached) return cached;
+  const weights = new Map<string, number>();
+  for (const clue of [...known.ideas, ...(contextFor(topic) ?? [])]) {
+    const links = related(clue);
+    if (!links) continue;
+    const weight = (known.ideas.includes(clue) ? 1 : 0.24) / Math.sqrt(links.size);
+    for (const word of links) {
+      if (word === known.word) continue;
+      weights.set(word, (weights.get(word) ?? 0) + weight);
+    }
+  }
+  const scores = new Map<string, number>();
+  for (const [word, weight] of weights) {
+    const peer = topics.get(key(word))!;
+    const strength = weight * (peer.category === known.category ? 1.5 : 1);
+    for (const clue of peer.ideas) {
+      if (known.ideas.includes(clue) || contextFor(topic)?.has(clue)) continue;
+      scores.set(clue, (scores.get(clue) ?? 0) + strength);
+    }
+  }
+  const ranked = [...scores.keys()].sort((a, b) => scores.get(b)! - scores.get(a)!);
+  extended.set(known.word, ranked);
+  return ranked;
+}
+
 /** Infer a likely topic using only visible evidence. Common clues carry less weight.
  * Repeating a clue or hearing it from the same person is weaker than independent support. */
 export function inferTopic(clues: Statement[], category: string | null, hint?: string | null) {
@@ -92,7 +125,7 @@ export function inferTopic(clues: Statement[], category: string | null, hint?: s
 
 /** Missing evidence isn't proof of a bluff. In particular an unusual spelling,
  * short clue or a clue outside the English vocabulary can still be legitimate. */
-export function judgeClues(clues: string[], topic: string | null, category: string | null) {
+export function judgeClues(clues: string[], topic: string | null, category: string | null, players = 1) {
   const broad = category ? CATEGORY_BLUFFS[category] : undefined;
   const known = topic ? topics.get(key(topic)) : undefined;
   const seen = new Set<string>();
@@ -100,7 +133,7 @@ export function judgeClues(clues: string[], topic: string | null, category: stri
   let worst = -Infinity;
   let example = '';
   let reason = 'unclear';
-  for (const text of clues) {
+  for (const [lap, text] of clues.entries()) {
     const clue = key(text);
     let points = -0.12;
     let why = 'unclear';
@@ -109,8 +142,12 @@ export function judgeClues(clues: string[], topic: string | null, category: stri
     else if (/^(.)\1{2,}$|^(asdf|qwerty|idk|xyz|hmm)+$/i.test(text)) { points = 2.15; why = 'noise'; }
     else if (clue && seen.has(clue)) { points = 1; why = 'repeat'; }
     else if (known && links?.has(known.word)) { points = -0.6; why = 'fits'; }
+    // After two crowded laps, even a crewmate has to reach for associations.
+    else if (lap * players >= 20 && (contextFor(topic)?.has(clue) || widerIdeas(topic).slice(0, 3 * lap * players).includes(clue))) {
+      points = -0.1; why = 'plausible';
+    }
+    else if (broad?.includes(clue)) { points = contextFor(topic)?.has(clue) ? 0.15 : 0.45; why = 'broad'; }
     else if (contextFor(topic)?.has(clue)) { points = -0.15; why = 'plausible'; }
-    else if (broad?.includes(clue)) { points = 0.45; why = 'broad'; }
     else if (known && (links || topics.has(clue))) {
       const same = topics.get(clue)?.category === known.category ||
         [...(links ?? [])].some(w => topics.get(key(w))?.category === known.category);
@@ -137,21 +174,32 @@ export function mentions(text: string, name: string) {
 export function scoreChatPersuasion(candidates: { id: string; name: string }[], recentChat: Statement[], topic?: string | null) {
   const scores = new Map<string, { score: number }>();
   const ideas = ideasFor(topic ?? null);
+  const lines = recentChat.slice(-20).map(({name, text}) => {
+    const line = text.toLowerCase().replace(/’/g, "'");
+    // Separate a change of target without splitting “Ana is not sus”.
+    const clauses = line.split(/[,;.!?]|\b(?:but|instead|whereas|rather than)\b/).flatMap(part => {
+      const contrast = part.match(/^(.+?)\s+not\s+(.+)$/);
+      if (!contrast || !candidates.some(c => mentions(contrast[1], c.name)) ||
+        !candidates.some(c => mentions(contrast[2], c.name))) return [part.trim()];
+      return [contrast[1].trim(), 'not ' + contrast[2].trim()];
+    });
+    return { name, line, clauses };
+  });
   for (const c of candidates) {
     const opinions = new Map<string, number>();
-    for (const { name, text } of recentChat.slice(-20)) {
-      const line = text.toLowerCase().replace(/’/g, "'");
+    for (const { name, line, clauses } of lines) {
       if (name === c.name) {
         if (/\b(because|meant|means|think of|like|goes with|reminds|kyunki)\b/.test(line)
           && line.split(/[^a-z]+/).some(w => ideas.includes(w))) opinions.set(name, -0.55);
         continue;
       }
-      for (const clause of line.split(/[,;.!?]|\b(?:but|instead|whereas)\b/)) {
+      for (const clause of clauses) {
         if (!mentions(clause, c.name)) continue;
         const negative = /\b(?:do not|don't|dont|never)\s+vote\b|\b(?:isn't|isnt|not|no)\s+(?:an? |the )?(?:imp(?:ost[eo]r)?|sus|lying|fake|bluffing)\b|\b(?:innocent|safe|crew|makes sense|solid|trust)\b/;
         const suspect = /\b(?:sus|suspicious|imp(?:ost[eo]r)?|vot(?:e|ing)|leaning|anyone else thinking|who's got|bluff(?:ing)?|lying|fake|jhoot|irrelevant|off|weird|wrong|odd|random|unrelated|doesn'?t fit)\b/;
         if (/\b(?:played it safe|not (?:safe|crew|innocent)|(?:don't|dont|do not) trust)\b/.test(clause)) opinions.set(name, 0.62);
-        else if (negative.test(clause)) opinions.set(name, -0.55);
+        else if (negative.test(clause) || /^not\s+/.test(clause) ||
+          /\b(?:don't|dont|do not)\s+(?:think|believe|suspect)\b/.test(clause)) opinions.set(name, -0.55);
         else if (suspect.test(clause)) opinions.set(name, /\b(because|said|clue|why|kyunki)\b/.test(line) ? 0.95 : 0.62);
       }
     }

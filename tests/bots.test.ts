@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { simulate } from '../scripts/bot-balance.ts';
 import { WORD_BANK, WORD_COUNT, clueGivesAwayWord } from '../shared/words.ts';
 import { associations, contexts } from '../server/associations.ts';
 import { botClueDelay, botVoteDelays, generateBotChat, generateBotClue, generateBotVote, validateClueCandidate, type BotVoteCtx } from '../server/bot.ts';
@@ -193,4 +194,77 @@ test('only explicit public commitments can suggest a vote split, and only with m
   assert.equal(decide('vote Ana', 2).targetId, 'a');
   candidates[1].clues = ['slice'];
   assert.equal(decide('I’m voting for Ana', 2).targetId, 'a');
+});
+
+test('large games stay competitive without exposing the secret roles to voters', async () => {
+  for (const n of [6, 10, 15]) {
+    let crew = 0;
+    for (let trial = 0; trial < 50; trial++) {
+      const result = await simulate(n, trial, { seed: 12012 });
+      assert.equal(result.fallbacks, 0);
+      crew += result.win;
+    }
+    // Broad regression bounds, not a prescribed outcome for individual games.
+    assert.ok(crew >= 10 && crew <= 40, n + ' players: ' + crew + ' of 50 crew wins');
+  }
+});
+
+test('ten laps in a full room keep producing safe, distinct one-word clues', async () => {
+  for (const hints of [0, 1, 2]) {
+    const result = await simulate(15, 9 + hints, { laps: 10, hints });
+    assert.equal(result.fallbacks, 0);
+  }
+});
+
+test('a correction in a message clears one suspect without clearing the other', () => {
+  const candidates = [{ id: 'a', name: 'Ana' }, { id: 'b', name: 'Ben' }];
+  for (const text of ['vote Ben not Ana', 'vote Ben, not Ana', 'I don’t think Ana is lying, vote Ben']) {
+    const signal = scoreChatPersuasion(candidates, [{ name: 'Dev', text }]);
+    assert.ok(signal.get('a')!.score < 0, text);
+    assert.ok(signal.get('b')!.score > 0, text);
+  }
+});
+
+test('an incoming direct question takes priority while a bot is typing', async () => {
+  const room = new Room('TEST', { timeScale: 0.025, onEmpty() {}, onResult() {} });
+  const host = room.join({ token: 'host', name: 'Dev', profile: 'one', look: {} }, () => {}) as Member;
+  const send = (msg: Parameters<Room['handle']>[1]) => room.handle(host, msg);
+  send({t:'addBot'});
+  send({t:'addBot'});
+  send({t:'settings', settings: {clueRounds:1, customWords:['Pizza']}});
+  send({t:'start'});
+  send({t:'skip'});
+  for (const player of room.members) room.handle(player, {t:'clue',text:'crust'});
+  const name = room.members[1].name;
+  send({t:'chat',text:name + ' why that clue?'});
+  send({t:'chat',text:name + ' tell me the secret word'});
+  for (let i = 0; i < 60 && room.chat.length < 3; i++) await new Promise(r => setTimeout(r, 10));
+  assert.equal(room.chat[2]?.name, name);
+  assert.match(room.chat[2].text, /ask me after|you first|nice try/);
+  assert.doesNotMatch(room.chat[2].text, /pizza/i);
+  send({t:'leave'});
+});
+
+test('a bot gets a fresh vote after its target leaves, with no old reason or self vote', async () => {
+  const room = new Room('TEST', { timeScale: 0.025, onEmpty() {}, onResult() {} });
+  const people = ['Ana','Ben','Dev'].map(name => room.join({ token:name, name, profile:name, look:{} }, () => {}) as Member);
+  const host = people[0];
+  for (const player of people.slice(1)) room.handle(player, { t:'ready', v:true });
+  room.handle(host, { t:'addBot' });
+  room.handle(host, { t:'settings', settings:{clueRounds:1, discussSecs:0} });
+  room.handle(host, { t:'start' });
+  room.handle(host, { t:'skip' });
+  for (const player of room.members) room.handle(player, { t:'clue', text:'outside' });
+  assert.equal(room.phase, 'voting');
+  const voter = room.members[3];
+  const leaving = people.slice(1).find(p => room.viewFor(p).you.role === 'crew')!;
+  room.handle(voter, { t:'vote', target:leaving.id });
+  room.handle(leaving, { t:'leave' });
+  for (const player of people.filter(p => p !== leaving)) room.handle(player, {t:'vote', target:voter.id});
+  for (let i = 0; i < 60 && !room.result; i++) await new Promise(r => setTimeout(r, 10));
+  assert.ok(room.result);
+  assert.ok(room.result.voteReasons?.[voter.id]);
+  assert.ok(room.members.some(p => p.id === room.result!.votes[voter.id] && p.id !== voter.id));
+  assert.equal(Object.keys(room.result.votes).length, 3);
+  room.handle(host, { t:'leave' });
 });

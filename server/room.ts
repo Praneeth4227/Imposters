@@ -6,8 +6,8 @@ import {
   type ChatLine, type ClientMsg, type ReportCode, type Clue, type Look, type Phase, type PublicState, type RoomSettings, type RoundResult, type ServerMsg,
 } from '../shared/types.ts';
 import { WORD_BANK, cleanText, clueGivesAwayWord, hintFor, pickWord, shuffle } from '../shared/words.ts';
-import { mentions, type Statement } from './botReasoning.ts';
-import { botClueDelay, botVoteDelays, safeBotChat, validateClueCandidate, generateBotChat, generateBotClue, generateBotVote, pickBotName, pickPersonality, type BotPersonality } from './bot.ts';
+import { mentions } from './botReasoning.ts';
+import { botClueDelay, botVoteDelays, safeBotChat, safeTableClue, generateBotChat, generateBotClue, generateBotVote, pickBotName, pickPersonality, type BotPersonality } from './bot.ts';
 
 type Send = (m: ServerMsg) => void;
 /** Closes the socket that currently owns a seat (used when it is replaced or the player is removed). */
@@ -93,6 +93,7 @@ export class Room {
   private timer: ReturnType<typeof setTimeout> | null = null;
   private botTimers = new Set<ReturnType<typeof setTimeout>>();
   private botGen = 0;
+  private pendingQuestions = new Map<string, ChatLine>();
   private llmCalls = 0;
   static readonly MAX_LLM_CALLS_PER_ROOM = 100;
   private usedBotLines = new Set<string>();
@@ -278,6 +279,7 @@ export class Room {
     this.botGen++;
     for (const t of this.botTimers) clearTimeout(t);
     this.botTimers.clear();
+    this.pendingQuestions.clear();
     for (const m of this.members) m.botState = undefined;
   }
 
@@ -296,6 +298,7 @@ export class Room {
       role: you.role === 'imposter' ? 'imposter' as const : 'crew' as const,
       category, word: you.word, hint: you.hint,
       imposterCount: Math.min(this.settings.imposters, maxImposters(this.roundPlayers().length)),
+      clueRounds: this.settings.clueRounds,
     };
   }
 
@@ -303,21 +306,29 @@ export class Room {
     return this.clues.map(c => ({ name: this.get(c.playerId)?.name ?? 'Someone', text: c.text }));
   }
 
-  private botChat(bot: Member, replyTo?: Statement) {
+  private botChat(bot: Member) {
     if (bot.botState || !bot.connected || this.phase !== 'discussion') return;
     const gen = this.botGen;
     const active = () => this.botGen === gen && this.phase === 'discussion' && bot.connected && !this.closed;
     bot.botState = 'typing';
     this.scheduleBot(1250 + Math.random() * 1750, () => {
       if (!active()) return;
+      // A direct question can replace a planned observation while typing.
+      // Coalesce bursts instead of posting several stale replies in a row.
+      const question = this.pendingQuestions.get(bot.id);
+      this.pendingQuestions.delete(bot.id);
+      const replyTo = question && this.get(question.from)?.active
+        ? { name: question.name, text: question.text } : undefined;
       void generateBotChat({
-        ...this.botView(bot), clues: this.visibleClues(), recentChat: this.chat.map(({name, text}) => ({name, text})),
+        ...this.botView(bot), clues: this.visibleClues(),
+        recentChat: this.chat.filter(c => this.get(c.from)?.active).map(({ name, text }) => ({ name, text })),
         usedLines: this.usedBotLines, replyTo,
         allowLLM: !!replyTo && this.canUseLLM(),
       }).then(res => {
         if (!active()) return;
         bot.botState = undefined;
-        this.pushBotChat(bot, res);
+        if (this.pendingQuestions.has(bot.id)) return this.botChat(bot);
+        if (!question || this.get(question.from)?.active) this.pushBotChat(bot, res);
         this.broadcast();
       });
     });
@@ -453,17 +464,19 @@ export class Room {
         if (m.active && !this.imposters.has(m.id) && this.phase !== 'lobby' && this.phase !== 'results' && clueGivesAwayWord(text, this.word)) {
           return this.err(m, 'word', "Careful — don't type the secret word!");
         }
-        this.chat.push({ id: this.chatId++, from: m.id, name: m.name, text });
+        const line = { id: this.chatId++, from: m.id, name: m.name, text };
+        this.chat.push(line);
         if (this.chat.length > 40) this.chat.shift();
         if (!m.isBot && m.active && this.phase === 'discussion') {
           const bots = this.roundPlayers().filter(b => b.isBot);
-          const mentioned = bots.find(b => mentions(text, b.name));
+          const mentioned = bots.filter(b => mentions(text, b.name))
+            .sort((a, b) => text.toLowerCase().indexOf(a.name.toLowerCase()) - text.toLowerCase().indexOf(b.name.toLowerCase()))[0];
           const busy = bots.some(b => b.botState === 'typing');
           // Don't have the whole table answer a burst of chat.
           const responder = mentioned ?? (!busy && Math.random() < 0.78 ? shuffle(bots)[0] : undefined);
-          if (responder && !responder.botState) {
-            this.botChat(responder, { name: m.name, text });
-            return;
+          if (responder) {
+            this.pendingQuestions.set(responder.id, line);
+            if (!responder.botState) return this.botChat(responder);
           }
         }
         break;
@@ -690,8 +703,7 @@ export class Room {
         }).then(clue => {
           if (!active()) return;
           const used = this.clues.map(c => c.text);
-          const fallback = shuffle(['morning', 'weekend', 'family', 'quiet', 'shadow', 'window', 'summer', 'garden', 'story', 'travel', 'memory']);
-          const safe = [clue, ...fallback].find(w => validateClueCandidate(w, this.word, used));
+          const safe = safeTableClue(clue, this.word, used);
           this.submitClue(id, safe, !safe);
         });
       });

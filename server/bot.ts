@@ -1,4 +1,4 @@
-import { CATEGORY_BLUFFS, contextFor, ideasFor, inferTopic, judgeClues, mentions, scoreChatPersuasion, type Statement } from './botReasoning.ts';
+import { CATEGORY_BLUFFS, contextFor, ideasFor, widerIdeas, inferTopic, judgeClues, mentions, scoreChatPersuasion, type Statement } from './botReasoning.ts';
 export { scoreChatPersuasion } from './botReasoning.ts';
 import { cleanText, clueGivesAwayWord } from '../shared/words.ts';
 
@@ -12,6 +12,7 @@ interface BotView {
   category: string | null;
   hint?: string | null;
   imposterCount?: number;
+  clueRounds?: number;
   rand?: () => number;
 }
 
@@ -157,7 +158,7 @@ export function isTooSimilar(aRaw: string, bRaw: string): boolean {
   if (a.length >= 4 && b.length >= 4 && (a.includes(b) || b.includes(a))) return true;
   const shorter = Math.min(a.length, b.length);
   const maxDist = shorter >= 7 ? 2 : shorter >= 5 ? 1 : 0;
-  return levenshtein(a, b) <= maxDist;
+  return maxDist > 0 && Math.abs(a.length - b.length) <= maxDist && levenshtein(a, b) <= maxDist;
 }
 
 export function areSemanticallyDuplicate(aRaw: string, bRaw: string): boolean {
@@ -270,6 +271,7 @@ export function validateClueCandidate(raw: string, secretWord: string | null, us
   if (secretWord) {
     if (clueGivesAwayWord(one, secretWord) || areSemanticallyDuplicate(one, secretWord)) return null;
   }
+  if (usedClues.includes(one)) return null;
   for (const prev of usedClues) {
     if (areSemanticallyDuplicate(one, prev)) return null;
   }
@@ -300,7 +302,13 @@ export async function generateBotClue(ctx: BotClueCtx): Promise<string> {
   const rand = ctx.rand ?? Math.random;
   const used = ctx.cluesSoFar.map(c => c.text);
   const guess = ctx.role === 'imposter' ? readTable(ctx, ctx.cluesSoFar) : null;
-  const word = ctx.role === 'crew' ? ctx.word : guess && rand() < guess.confidence ? guess.word : null;
+  // More possible bluffers mean fewer reliable witnesses on the first lap.
+  const earlierTurns = ctx.cluesSoFar.filter(c => c.name === ctx.botName).length;
+  const doubt = Math.min(3, ctx.imposterCount ?? 1);
+  // If there's only one lap, an early misread can't be corrected later.
+  const caution = ctx.clueRounds === 1 ? 1.65 : 1 / (1 + earlierTurns);
+  const confidence = (guess?.confidence ?? 0) / Math.pow(doubt, caution);
+  const word = ctx.role === 'crew' ? ctx.word : guess && rand() < confidence ? guess.word : null;
   const options = (pool: string[]) => pool.map(w => validateClueCandidate(w, word, used, ctx.category ?? undefined))
     .filter((w): w is string => !!w);
   const specific = options(ideasFor(word));
@@ -308,10 +316,21 @@ export async function generateBotClue(ctx: BotClueCtx): Promise<string> {
   // Save some specific ideas for later turns, rather than exhausting them
   // in seat order. An imposter who is unsure can still use the general setting.
   if (specific.length && rand() < (ctx.role === 'crew' ? 0.77 : 0.82)) return choose(specific, rand);
-  const tentative = word ?? (guess && rand() < 0.28 ? guess.word : null);
+  const tentative = word ?? (guess && rand() < 0.28 / Math.pow(doubt, Math.max(1, caution)) ? guess.word : null);
   if (tentative) {
     const loose = options([...(contextFor(tentative) ?? [])]);
-    if (loose.length) return choose(loose.slice(0, 10), rand);
+    // Leave very general associations for when the more evocative ones run out.
+    const focused = loose.filter(c => !broad.includes(c));
+    if (focused.length) return choose(focused.slice(0, 10), rand);
+    if (used.length >= 24 && !specific.length) {
+      const extra: string[] = [];
+      for (const clue of widerIdeas(tentative)) {
+        if (validateClueCandidate(clue, tentative, used, ctx.category ?? undefined)) extra.push(clue);
+        if (extra.length === 5) break;
+      }
+      if (extra.length) return choose(extra, rand);
+    }
+    if (loose.length) return choose(loose, rand);
   }
   if (specific.length) return choose(specific, rand);
 
@@ -327,7 +346,24 @@ export async function generateBotClue(ctx: BotClueCtx): Promise<string> {
   }
   if (broad.length) return choose(broad, rand);
   const fallback = options(general);
-  return fallback.length ? choose(fallback, rand) : 'maybe';
+  if (fallback.length) return choose(fallback, rand);
+  return safeTableClue('', null, used, rand);
+}
+
+// Final check by the room, after the bot has finished guessing. Even a lucky
+// guess mustn't give away the word. Never submit a stale duplicate or a blank.
+export function safeTableClue(clue: string, secret: string | null, used: string[], rand = Math.random) {
+  const safe = validateClueCandidate(clue, secret, used);
+  if (safe) return safe;
+  const spare = general.filter(text => validateClueCandidate(text, secret, used));
+  if (spare.length) return choose(spare, rand);
+  const pool = Object.values(CATEGORY_BLUFFS).flat();
+  const start = Math.floor(rand() * pool.length);
+  for (let i = 0; i < pool.length; i++) {
+    const next = validateClueCandidate(pool[(start + i) % pool.length], secret, used);
+    if (next) return next;
+  }
+  return '';
 }
 
 function consider(ctx: BotView, clues: Statement[]) {
@@ -345,11 +381,11 @@ const tone = {
 };
 
 // Explain which aspect of the clue was intended without adding another answer.
-function explainClue(clue: string) {
+function explainClue(clue: string, category: string | null) {
   const word = clue.toLowerCase();
   if (/^(box|delivery|package|wrapper|basket|bag|bottle|cup|bowl|plate|tray)$/.test(word)) return 'think about what it comes in';
-  if (/^(oven|grill|steam|heat|pan|fried|baked|boil|fire)$/.test(word)) return 'I meant how it’s made';
-  if (/^(sweet|salty|sour|bitter|spicy|crunchy|crispy|soft|fluffy)$/.test(word)) return 'I was thinking of the first bite';
+  if (category === 'Food' && /^(oven|grill|steam|heat|pan|fried|baked|boil|fire)$/.test(word)) return 'I meant how it’s made';
+  if ((category === 'Food' || category === 'Fruits') && /^(sweet|salty|sour|bitter|spicy|crunchy|crispy|soft|fluffy)$/.test(word)) return 'I was thinking of the first bite';
   if (/^(summer|winter|morning|night|weekend|sunday|evening|breakfast|lunch|dinner)$/.test(word)) return 'I was thinking about the timing';
   if (/^(tall|big|small|huge|tiny|long|short|round|square|ring|circle|triangle)$/.test(word)) return 'picture the outline for a second';
   if (/^(red|orange|yellow|green|blue|white|black|pink|brown|grey|silver|gold)$/.test(word)) return 'that’s the colour I picture first';
@@ -381,7 +417,7 @@ export async function generateBotChat(ctx: BotChatCtx): Promise<{ text: string; 
 
   const otherNames = [...new Set(ctx.clues.map(c => c.name))].filter(n => n !== ctx.botName);
   const reads = otherNames.map(name => {
-    const evidence = judgeClues(ctx.clues.filter(c => c.name === name).map(c => c.text), topic, ctx.category);
+    const evidence = judgeClues(ctx.clues.filter(c => c.name === name).map(c => c.text), topic, ctx.category, otherNames.length + 1);
     return { name, ...evidence, weight: evidence.score + rand() * 0.85 };
   }).sort((a, b) => b.weight - a.weight);
   // Once somebody has challenged a clue, leave the player room to answer.
@@ -402,12 +438,12 @@ export async function generateBotChat(ctx: BotChatCtx): Promise<{ text: string; 
     const link = ctx.clues.find(c => c.name !== ctx.botName && judgeClues([c.text], topic, ctx.category).reason === 'fits');
     const other = myClues.find(c => c.text !== mine)?.text;
     const defense: string[] = [];
-    const explanation = explainClue(mine);
+    const explanation = explainClue(mine, ctx.category);
     if (explanation && rand() < 0.65) defense.push(quote(mine) + '? ' + explanation);
     if (!defense.length && other) defense.push('put ' + quote(mine) + ' with my other clue, ' + quote(other),
       'read ' + quote(other) + ' and ' + quote(mine) + ' together');
     if (!explanation && link) defense.push('think of ' + quote(mine) + ' with ' + link.name + '’s ' + quote(link.text));
-    if (!defense.length) defense.push('I went with ' + quote(mine) + ' so I wouldn’t give it away', 'what part of ' + quote(mine) + ' feels off?');
+    if (!defense.length || defense.every(line => ctx.usedLines?.has(line.toLowerCase()))) defense.push('I went with ' + quote(mine) + ' so I wouldn’t give it away', 'what part of ' + quote(mine) + ' feels off?');
     if (hinglish) defense.unshift('yaar ' + quote(mine) + ' pe thoda socho');
     return fresh(defense, 'innocent');
   }
@@ -498,15 +534,28 @@ export function generateBotVote(ctx: BotVoteCtx) {
   const plans = publicPlans(ctx);
   const myLastQuestion = ctx.recentChat.filter(line => line.name === ctx.botName &&
     /explain|why|leaning|missing the link|lost me|shaky|stuck on|confused|played it safe/i.test(line.text)).at(-1);
+  const suspects = Math.min(ctx.imposterCount ?? 1, candidates.length);
+  // In a group with multiple imposters, compare the weakest part of each
+  // story. A safe clue in lap two shouldn't hide a conspicuous first bluff.
+  const concerning = (reason: string) => ['broad', 'odd', 'skipped', 'repeat', 'noise'].includes(reason);
   const reads = candidates.map(c => {
-    const evidence = judgeClues(c.clues, topic, ctx.category);
+    const evidence = judgeClues(c.clues, topic, ctx.category, candidates.length + 1);
     // Keep some continuity with earlier doubts, but leave room to reconsider.
     const questioned = myLastQuestion && (mentions(myLastQuestion.text, c.name) ||
       c.clues.some(cl => myLastQuestion.text.includes('“' + cl + '”')));
-    // With a second lap to compare, rely a little less on gut feeling.
-    const noise = (rand() + rand() - 1) * (c.clues.length > 1 ? 1.25 : 1.65);
+    // A lone clue in a small group leaves more room for guesswork. With
+    // several suspects, compare each odd clue against the larger table.
+    const shortRead = suspects >= 3 ? 1 : suspects === 2 ? 1.18 : 1.65;
+    // Very long discussions produce conflicting signals and less unanimity.
+    const variance = c.clues.length < 2 ? shortRead : 1.25 + Math.min(0.34, (c.clues.length - 2) * 0.08);
+    const noise = (rand() + rand() - 1) * variance;
     const followThrough = plans.get(ctx.botName) === c.id ? 0.7 : 0;
-    const score = evidence.score * certainty + noise + (questioned ? 0.36 : 0) + followThrough;
+    // Spread attention across credible suspects instead of always picking
+    // the single worst clue. Keep room for a convincing defense or a mistake.
+    const suspicion = suspects > 1 && concerning(evidence.reason)
+      ? 0.34 + Math.min(0.7, Math.max(0, evidence.score) * 0.27)
+      : evidence.score;
+    const score = suspicion * certainty + noise + (questioned ? 0.36 : 0) + followThrough;
     const pledged = [...plans].filter(([speaker, id]) => speaker !== ctx.botName && id === c.id).length;
     return { ...c, evidence, score, pledged, adjusted: score + influence * (chat.get(c.id)?.score ?? 0) };
   });
