@@ -6,7 +6,8 @@ import {
   type ChatLine, type ClientMsg, type ReportCode, type Clue, type Look, type Phase, type PublicState, type RoomSettings, type RoundResult, type ServerMsg,
 } from '../shared/types.ts';
 import { WORD_BANK, cleanText, clueGivesAwayWord, hintFor, pickWord, shuffle } from '../shared/words.ts';
-import { areSemanticallyDuplicate, generateBotChat, generateBotClue, generateBotVote, pickBotName, pickPersonality, type BotPersonality } from './bot.ts';
+import { mentions, type Statement } from './botReasoning.ts';
+import { botClueDelay, botVoteDelays, safeBotChat, validateClueCandidate, generateBotChat, generateBotClue, generateBotVote, pickBotName, pickPersonality, type BotPersonality } from './bot.ts';
 
 type Send = (m: ServerMsg) => void;
 /** Closes the socket that currently owns a seat (used when it is replaced or the player is removed). */
@@ -222,7 +223,17 @@ export class Room {
     const inRound = this.phase !== 'lobby' && this.phase !== 'results';
     if (inRound && m.active) {
       this.votes.delete(m.id);
-      for (const [voter, target] of this.votes) if (target === m.id) this.votes.delete(voter);
+      this.voteReasons.delete(m.id);
+      for (const [voter, target] of this.votes) {
+        if (target !== m.id) continue;
+        this.votes.delete(voter);
+        this.voteReasons.delete(voter);
+        const bot = this.get(voter);
+        if (bot?.isBot && this.phase === 'voting') {
+          const left = ((this.deadline ?? Date.now()) - Date.now()) / (this.hooks.timeScale || 1);
+          this.scheduleVote(bot, Math.min(1600 + Math.random() * 1800, left * 0.65));
+        }
+      }
       if (this.imposters.delete(m.id) && !this.imposters.size) return this.toLobby(`${m.name} was the imposter and left — game cancelled.`);
       if (this.roundPlayers().length < MIN_PLAYERS) return this.toLobby('Not enough players left — back to the lobby.');
       const ti = this.turnOrder.indexOf(m.id);
@@ -276,8 +287,46 @@ export class Room {
     return true;
   }
 
+  // Use the same view as a human sitting in this seat. No teammates, hidden
+  // category, word, or votes enter the decision-making code.
+  private botView(bot: Member) {
+    const { you, category } = this.viewFor(bot);
+    return {
+      botName: bot.name, personality: bot.personality,
+      role: you.role === 'imposter' ? 'imposter' as const : 'crew' as const,
+      category, word: you.word, hint: you.hint,
+      imposterCount: Math.min(this.settings.imposters, maxImposters(this.roundPlayers().length)),
+    };
+  }
+
+  private visibleClues() {
+    return this.clues.map(c => ({ name: this.get(c.playerId)?.name ?? 'Someone', text: c.text }));
+  }
+
+  private botChat(bot: Member, replyTo?: Statement) {
+    if (bot.botState || !bot.connected || this.phase !== 'discussion') return;
+    const gen = this.botGen;
+    const active = () => this.botGen === gen && this.phase === 'discussion' && bot.connected && !this.closed;
+    bot.botState = 'typing';
+    this.scheduleBot(1250 + Math.random() * 1750, () => {
+      if (!active()) return;
+      void generateBotChat({
+        ...this.botView(bot), clues: this.visibleClues(), recentChat: this.chat.map(({name, text}) => ({name, text})),
+        usedLines: this.usedBotLines, replyTo,
+        allowLLM: !!replyTo && this.canUseLLM(),
+      }).then(res => {
+        if (!active()) return;
+        bot.botState = undefined;
+        this.pushBotChat(bot, res);
+        this.broadcast();
+      });
+    });
+    this.broadcast();
+  }
+
   private pushBotChat(bot: Member, res: { text: string; emote?: string } | null) {
-    if (!res) return;
+    // The room is the final output filter, even when an imposter guessed right.
+    if (!res || !safeBotChat(res.text, this.word)) return;
     const prev = this.chat[this.chat.length - 1];
     if (prev && prev.text.toLowerCase() === res.text.toLowerCase()) return;
     this.chat.push({ id: this.chatId++, from: bot.id, name: bot.name, text: res.text });
@@ -406,35 +455,15 @@ export class Room {
         }
         this.chat.push({ id: this.chatId++, from: m.id, name: m.name, text });
         if (this.chat.length > 40) this.chat.shift();
-        if (!m.isBot && this.phase === 'discussion') {
-          const bots = this.roundPlayers().filter((b) => b.isBot);
-          if (bots.length) {
-            const mentioned = bots.find((b) => text.toLowerCase().includes(b.name.toLowerCase()));
-            const responder = mentioned ?? bots[Math.floor(Math.random() * bots.length)];
-            const clueList = this.clues.map((c) => ({ name: this.get(c.playerId)?.name ?? 'Someone', text: c.text }));
-            const gen = this.botGen;
-            responder.botState = 'typing';
-            this.scheduleBot(1000 + Math.random() * 1200, () => {
-              if (this.closed || this.botGen !== gen || this.phase !== 'discussion') return;
-              const role: 'crew' | 'imposter' = this.imposters.has(responder.id) ? 'imposter' : 'crew';
-              void generateBotChat({
-                botName: responder.name,
-                personality: responder.personality,
-                role,
-                word: role === 'crew' ? this.word : null,
-                category: this.category ?? 'Things',
-                clues: clueList,
-                recentChat: this.chat.map((c) => ({ name: c.name, text: c.text })),
-                usedLines: this.usedBotLines,
-                replyTo: { name: m.name, text },
-                allowLLM: this.canUseLLM(),
-              }).then((res) => {
-                responder.botState = undefined;
-                if (this.closed || this.botGen !== gen || this.phase !== 'discussion') return;
-                this.pushBotChat(responder, res);
-                this.broadcast();
-              });
-            });
+        if (!m.isBot && m.active && this.phase === 'discussion') {
+          const bots = this.roundPlayers().filter(b => b.isBot);
+          const mentioned = bots.find(b => mentions(text, b.name));
+          const busy = bots.some(b => b.botState === 'typing');
+          // Don't have the whole table answer a burst of chat.
+          const responder = mentioned ?? (!busy && Math.random() < 0.78 ? shuffle(bots)[0] : undefined);
+          if (responder && !responder.botState) {
+            this.botChat(responder, { name: m.name, text });
+            return;
           }
         }
         break;
@@ -600,7 +629,7 @@ export class Room {
     this.clueRound = 1;
     this.clues = [];
     this.chat = [];
-    this.usedBotLines.clear();
+    this.usedBotLines = new Set();
     this.usedVoteReasons.clear();
     this.chatFlippedBots = 0;
     this.votes.clear();
@@ -630,6 +659,7 @@ export class Room {
   }
 
   private beginClues() {
+    this.clearBotTimers();
     this.phase = 'clues';
     this.turnIndex = 0;
     this.clueRound = 1;
@@ -648,37 +678,21 @@ export class Room {
     const id = this.turnOrder[this.turnIndex];
     this.arm(secs * 1000, () => this.submitClue(id, '…', true));
     if (current?.isBot) {
-      const roundSnap = this.clueRound;
-      const idxSnap = this.turnIndex;
       const gen = this.botGen;
-      const cluesSoFar = this.clues.map((c) => ({ name: this.get(c.playerId)?.name ?? 'Someone', text: c.text }));
-      const role: 'crew' | 'imposter' = this.imposters.has(current.id) ? 'imposter' : 'crew';
+      const active = () => !this.closed && this.botGen === gen && this.phase === 'clues' && this.turnOrder[this.turnIndex] === id;
       current.botState = 'thinking';
-      // Human pacing: 5.5-11s thinking delay (occasionally ~3.5s quick or ~13s deep think)
-      const r = Math.random();
-      const rawDelay = r < 0.12
-        ? 3500 + Math.random() * 800
-        : r > 0.88
-          ? 11500 + Math.random() * 2000
-          : 5500 + Math.random() * 5500;
-      const delay = Math.min(Math.max(2000, (secs - 3) * 1000), rawDelay);
+      const delay = botClueDelay(secs, current.personality, this.clues.length);
       this.scheduleBot(delay, () => {
+        if (!active()) return;
         void generateBotClue({
-          botName: current.name,
-          personality: current.personality,
-          role,
-          word: role === 'crew' ? this.word : null,
-          forbiddenWord: this.word,
-          category: this.category ?? 'Things',
-          cluesSoFar,
-          allowLLM: this.canUseLLM(),
-        }).then((clue) => {
-          current.botState = undefined;
-          if (this.closed || this.botGen !== gen || this.phase !== 'clues' || this.clueRound !== roundSnap || this.turnIndex !== idxSnap) return;
-          const usedSet = new Set(this.clues.map((c) => c.text.toLowerCase()));
-          const backupPool = ['morning', 'weekend', 'family', 'quiet', 'shadow', 'window', 'summer', 'garden'].filter((w) => !usedSet.has(w) && !areSemanticallyDuplicate(w, this.word));
-          const safeClue = clueGivesAwayWord(clue, this.word) || areSemanticallyDuplicate(clue, this.word) ? (backupPool[0] ?? 'horizon') : clue;
-          this.submitClue(current.id, safeClue, false);
+          ...this.botView(current), cluesSoFar: this.visibleClues(),
+          allowLLM: this.category === 'Custom' && this.canUseLLM(),
+        }).then(clue => {
+          if (!active()) return;
+          const used = this.clues.map(c => c.text);
+          const fallback = shuffle(['morning', 'weekend', 'family', 'quiet', 'shadow', 'window', 'summer', 'garden', 'story', 'travel', 'memory']);
+          const safe = [clue, ...fallback].find(w => validateClueCandidate(w, this.word, used));
+          this.submitClue(id, safe, !safe);
         });
       });
     }
@@ -695,6 +709,7 @@ export class Room {
       // Only checked for crewmates: checking the imposter would let them probe for the word.
       if (!this.imposters.has(playerId) && clueGivesAwayWord(text, this.word)) return m && this.err(m, 'word', "You can't use the secret word itself!");
     }
+    this.clearBotTimers();
     this.clues.push({ playerId, text, round: this.clueRound });
     this.turnIndex++;
     this.enterTurn();
@@ -719,92 +734,54 @@ export class Room {
     if (this.settings.discussSecs <= 0) return this.beginVoting();
     this.phase = 'discussion';
     this.arm(this.settings.discussSecs * 1000, () => this.beginVoting());
-    const gen = this.botGen;
-    const bots = this.roundPlayers().filter((m) => m.isBot);
-    const clueList = this.clues.map((c) => ({ name: this.get(c.playerId)?.name ?? 'Someone', text: c.text }));
-    const maxDiscussMs = Math.max(6000, this.settings.discussSecs * 1000 - 2000);
-    let chatSlot = 0;
+    const bots = shuffle(this.roundPlayers().filter(m => m.isBot));
+    const end = this.settings.discussSecs * 1000 - 3800;
+    let delay = 1800 + Math.random() * 3000;
     for (const bot of bots) {
-      // Some bots stay silent each game (quiet bots more often)
-      const silentChance = bot.personality === 'quiet' ? 0.6 : 0.3;
-      if (Math.random() < silentChance) continue;
-      const delay = Math.min(maxDiscussMs, 5000 + chatSlot * (5000 + Math.random() * 4500) + Math.random() * 2500);
-      chatSlot++;
+      if (delay > end) break;
+      if (Math.random() < (bot.personality === 'quiet' ? 0.55 : 0.22)) continue;
       this.scheduleBot(delay, () => {
-        if (this.closed || this.botGen !== gen || this.phase !== 'discussion') return;
-        bot.botState = 'typing';
-        this.broadcast();
-        const role: 'crew' | 'imposter' = this.imposters.has(bot.id) ? 'imposter' : 'crew';
-        void generateBotChat({
-          botName: bot.name,
-          personality: bot.personality,
-          role,
-          word: role === 'crew' ? this.word : null,
-          category: this.category ?? 'Things',
-          clues: clueList,
-          recentChat: this.chat.map((c) => ({ name: c.name, text: c.text })),
-          usedLines: this.usedBotLines,
-          allowLLM: this.canUseLLM(),
-        }).then((res) => {
-          bot.botState = undefined;
-          if (this.closed || this.botGen !== gen || this.phase !== 'discussion') return;
-          this.pushBotChat(bot, res);
-          this.broadcast();
-        });
+        if (this.chat.at(-1)?.from !== bot.id && !bots.some(b => b.botState)) this.botChat(bot);
       });
+      delay += 4600 + Math.random() * 4400;
     }
     this.broadcast();
   }
 
   private beginVoting() {
+    this.clearBotTimers();
     this.phase = 'voting';
     this.votes.clear();
     this.voteReasons.clear();
     this.usedVoteReasons.clear();
     this.chatFlippedBots = 0;
     this.arm(this.settings.voteSecs * 1000, () => this.finish());
-    const gen = this.botGen;
-    const active = this.roundPlayers();
-    const maxVoteMs = Math.max(9000, this.settings.voteSecs * 1000 - 2000);
-    const bots = shuffle(active.filter((p) => p.isBot));
-    bots.forEach((bot, idx) => {
-      bot.botState = 'thinking';
-      const role: 'crew' | 'imposter' = this.imposters.has(bot.id) ? 'imposter' : 'crew';
-      // Spread bot votes across 8-25s, one envelope at a time, so humans aren't outpaced
-      const rawDelay = 8000 + idx * 3200 + Math.random() * 4500;
-      const voteDelay = Math.min(maxVoteMs, Math.min(25000, rawDelay));
-      this.scheduleBot(voteDelay, () => {
-        if (this.closed || this.botGen !== gen || this.phase !== 'voting' || this.votes.has(bot.id)) return;
-        const candidates = active
-          .filter((p) => p.id !== bot.id)
-          .map((p) => ({
-            id: p.id,
-            name: p.name,
-            clues: this.clues.filter((c) => c.playerId === p.id).map((c) => c.text),
-          }));
-        void generateBotVote({
-          botId: bot.id,
-          botName: bot.name,
-          personality: bot.personality,
-          role,
-          imposterIds: this.imposters,
-          word: role === 'crew' ? this.word : null,
-          category: this.category ?? 'Things',
-          candidates,
-          recentChat: this.chat.map((c) => ({ name: c.name, text: c.text })),
-          usedReasons: this.usedVoteReasons,
-          allowChatFlip: this.chatFlippedBots < 2,
-          allowLLM: this.canUseLLM(),
-        }).then((res) => {
-          bot.botState = undefined;
-          if (this.closed || this.botGen !== gen || this.phase !== 'voting' || !res) return;
-          if (res.flippedByChat) this.chatFlippedBots++;
-          this.voteReasons.set(bot.id, res.reason);
-          this.castVote(bot, res.targetId);
-        });
-      });
-    });
+    const bots = shuffle(this.roundPlayers().filter(p => p.isBot));
+    const delays = botVoteDelays(bots.length, this.settings.voteSecs);
+    bots.forEach((bot, i) => this.scheduleVote(bot, delays[i]));
     this.broadcast();
+  }
+
+  private scheduleVote(bot: Member, delay: number) {
+    bot.botState = 'thinking';
+    this.scheduleBot(delay, () => {
+      if (!bot.connected || this.phase !== 'voting' || this.votes.has(bot.id)) return;
+      const active = this.roundPlayers();
+      const res = generateBotVote({
+        ...this.botView(bot), botId: bot.id,
+        candidates: active.filter(p => p.id !== bot.id).map(p => ({
+          id: p.id, name: p.name,
+          clues: this.clues.filter(c => c.playerId === p.id).map(c => c.text),
+        })),
+        recentChat: this.chat.filter(c => active.some(p => p.id === c.from)),
+        usedReasons: this.usedVoteReasons, allowChatFlip: this.chatFlippedBots < 2,
+      });
+      bot.botState = undefined;
+      if (!res) return;
+      if (res.flippedByChat) this.chatFlippedBots++;
+      this.voteReasons.set(bot.id, res.reason);
+      this.castVote(bot, res.targetId);
+    });
   }
 
   private castVote(m: Member, targetId: unknown) {
@@ -858,7 +835,7 @@ export class Room {
     this.turnOrder = [];
     this.clues = [];
     this.chat = [];
-    this.usedBotLines.clear();
+    this.usedBotLines = new Set();
     this.usedVoteReasons.clear();
     this.chatFlippedBots = 0;
     this.votes.clear();
